@@ -96,7 +96,15 @@ docker compose ps
 
 | 파일 | 범위 | 구성요소 수 |
 | --- | --- | --- |
-| [`complaint-analytics.cdx.json`](sbom/complaint-analytics.cdx.json) | 전체 통합 (중복 제거) | 470 |
+| [`complaint-analytics.cdx.json`](sbom/complaint-analytics.cdx.json) | 전체 통합 (중복 제거) | 472 |
 | [`backend.cdx.json`](sbom/backend.cdx.json) | 백엔드 | 119 |
 | [`batch.cdx.json`](sbom/batch.cdx.json) | 배치 | 48 |
-| [`frontend.cdx.json`](sbom/frontend.cdx.json) | 프론트엔드 | 348 |
+| [`frontend.cdx.json`](sbom/frontend.cdx.json) | 프론트엔드 | 350 |
+
+## 기술 문의
+
+버그 제보, 기능 제안, 사용 문의는 [GitHub Issues](https://github.com/jeju-smartcity-datahub/complaint-analytics/issues)에 남겨 주세요.
+
+그 밖의 문의는 아래로 연락해 주세요.
+
+- (주) 이노팸: <innopam@innopam.com>
