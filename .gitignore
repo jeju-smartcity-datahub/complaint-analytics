@@ -8,3 +8,6 @@ logs/
 *.tsbuildinfo
 database/volume/
 work/
+RELEASE_CHECKLIST.local.md
+
+bin/
