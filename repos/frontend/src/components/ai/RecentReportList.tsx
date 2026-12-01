@@ -16,7 +16,7 @@ import ReportPreviewModal from '../reports/ReportPreviewModal'
  *    그래서 쓰는 함수는 **`api/reports.ts` 의 `fetchReports(crtType, page, size)`** 다.
  *    ⚠️ `api/dashboard.ts` 에 **같은 이름의 `fetchReports(limit)`** 이 따로 있는데 그쪽은
  *    유형 필터가 없어 대시보드 카드와 똑같은 목록이 나온다 — 여기서 쓰지 않는다.
- * 🔁 `AI` 유형 보고서는 답변 카드의 `보고서로 저장`이 만든다 — 저장 전에는 **빈 상태가 정상**이며,
+ * `AI` 유형 보고서는 답변 카드의 `PDF`·`DOCX` 내려받기가 만든다 — 저장 전에는 **빈 상태가 정상**이며,
  *    그래서 빈 문구를 "리포트가 없습니다" 로 쓰지 않는다(전체 보고서는 있다 — 사용자가 목록 장애로 오해한다).
  *
  * 시안에 없어 이번에 추가한 것 (시안은 정적 목데이터라 실패도 다운로드도 없었다)

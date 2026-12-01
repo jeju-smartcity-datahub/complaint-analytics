@@ -165,19 +165,21 @@ class DashboardReportOwnerScopeTest {
     @Test
     @DisplayName("10. 🔴 카드 ↔ 보고서 목록의 rptpId 집합이 같다 — 두 화면이 다른 집합을 보여주면 그게 더 혼란이다")
     void cardMatchesReportList() {
-        Set<Long> card = cardIds("&crtType=MANUAL");
+        // 화면 조합 그대로 — 대시보드 카드·직접 생성 탭 모두 MANUAL,AI 를 부른다
+        Set<Long> card = cardIds("&crtType=MANUAL,AI");
         Set<Long> list = new LinkedHashSet<>(
-                reportService.selectReports("MANUAL", u1, ReportListFilter.NONE, 0, LIMIT).getContent().stream()
+                reportService.selectReports(List.of("MANUAL", "AI"), u1, ReportListFilter.NONE, 0, LIMIT).getContent().stream()
                         .map(ReportListVO::getRptpId).toList());
 
         // 🔴 건수가 아니라 집합을 비교한다 — 정렬이 달라도(카드는 crt_ymd DESC NULLS LAST,
         //    목록은 crt_ymd DESC + rptp_id DESC) 담기는 행은 같아야 한다.
         assertThat(card).as("카드는 목록의 축약이다 (같은 ownerId · 같은 crtType)").isEqualTo(list);
         assertThat(list).as("비교가 공집합끼리 성립하면 아무것도 검증하지 못한다").isNotEmpty();
+        assertThat(card).as("AI 보고서도 카드에 함께 뜬다").contains(u1Ai);
 
         // 남(u2)의 눈으로도 두 창구가 같다 — 카드는 세션이 필요해 목록 쪽을 서비스로 직접 본다
         Set<Long> u2List = new LinkedHashSet<>(
-                reportService.selectReports("MANUAL", U2, ReportListFilter.NONE, 0, LIMIT).getContent().stream()
+                reportService.selectReports(List.of("MANUAL"), U2, ReportListFilter.NONE, 0, LIMIT).getContent().stream()
                         .map(ReportListVO::getRptpId).toList());
         assertThat(u2List).as("u2 의 목록에는 u2 것만 있다").contains(u2Manual)
                 .doesNotContain(u1Manual1, u1Manual2);

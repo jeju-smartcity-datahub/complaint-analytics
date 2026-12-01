@@ -29,7 +29,7 @@ import {
 } from '../../api/lifezoneSupply'
 import { fetchRegions, type RegionItem } from '../../api/regions'
 import { formatCngstSupply, formatCngstVl, isCngstCell } from '../../components/lifezone/lifezoneGrade'
-import { formatPeriodLabel, toYmd, validateRange, type RangeError } from '../../lib/dateRange'
+import { formatPeriodLabel, recentMonthsUntilYesterday, validateRange, type RangeError } from '../../lib/dateRange'
 import type { VrblVls } from '../../api/analysisWeight'
 import type { CoeffScope } from '../../lib/analysis/coefficientMeta'
 import {
@@ -117,21 +117,10 @@ function toCompactYmd(ymd: string): string {
 }
 
 /**
- * 기간 세그먼트 → 실제 조회 구간. 기준 시각은 고정값이 아니라 **오늘**이다.
- * 🔴 민원 보유 구간은 시드가 재적재될 때마다 통째로 옮겨지므로 날짜를 박지 않는다.
- *
- * ⚠️ `setMonth(getMonth() - n)` 만 쓰면 **말일에 넘친다** — 3/31 에서 1개월을 빼면 2/31 이 없어
- * 3/3(윤년이면 3/2)으로 튕겨 구간이 29일로 줄어든다. 대상 월의 말일로 clamp 해서 3/31 → 2/28 이 되게 한다.
+ * 기간 세그먼트 → 실제 조회 구간. 기준일은 **어제**다(공용 `recentMonthsUntilYesterday` — 분석 화면 공통).
  */
 function recentMonths(months: number): DateRange {
-  const today = new Date()
-  const day = today.getDate()
-  const start = new Date(today)
-  start.setDate(1) // 먼저 1일로 내려 두면 월 이동에서 넘칠 일이 없다
-  start.setMonth(start.getMonth() - months)
-  const lastDayOfStartMonth = new Date(start.getFullYear(), start.getMonth() + 1, 0).getDate()
-  start.setDate(Math.min(day, lastDayOfStartMonth))
-  return { from: toYmd(start), to: toYmd(today) }
+  return recentMonthsUntilYesterday(months)
 }
 
 /**

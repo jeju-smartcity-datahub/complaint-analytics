@@ -49,7 +49,7 @@ import jeju.datahub.support.IntegrationLoginSupport;
  * 2행({@code HOTSPOT} = 나와야 하는 것 · {@code CVLCPT} = 걸러져야 하는 것)을 이 테스트가 만들고
  * {@code @AfterEach} 가 <b>자기가 만든 id 만</b> 지운다.
  *
- * <p>로컬 PostgreSQL({@code ./local.sh infra})을 그대로 쓴다.
+ * <p>로컬 PostgreSQL({@code docs/설치가이드.md} 1장의 DB)을 그대로 쓴다.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @DisplayName("대시보드 최근 분석 실행 (GET /api/dashboard/analyses)")

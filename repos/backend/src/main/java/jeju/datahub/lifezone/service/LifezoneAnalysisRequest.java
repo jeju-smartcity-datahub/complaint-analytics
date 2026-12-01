@@ -109,7 +109,7 @@ public class LifezoneAnalysisRequest {
      * <p>지도에 그리는 <b>셀은 값&gt;0 전량</b>이고 이 값은 <b>순위 목록만</b> 정한다.
      * ⚠️ 순위 행마다 구역명 POI 조회(VWorld)를 시도하지만 외부 호출은 요청당
      * {@code analysis.zone-name.max-lookups-per-run} 으로 묶여 있어, 넘는 행은 폴백 이름
-     * ({@code {읍면동} 격자 {코드}})이 된다 — 순위 자체는 끊기지 않는다.
+     * ({@code {읍면동}})이 된다 — 순위 자체는 끊기지 않는다.
      */
     @Min(value = 1, message = "limit 은 1 이상이어야 합니다")
     @Schema(description = "순위 개수 (생략 = 심각·경고·주의 전부, 지정 시 1 이상)", example = "15", nullable = true)

@@ -101,7 +101,7 @@ class DhubPasswordAuthClientTest {
 
     private static ClientRegistration registration(String issuer) {
         return ClientRegistration.withRegistrationId("dhub2")
-                .clientId("oidc-test-innopam")
+                .clientId("test-client-id")
                 .clientSecret("test-secret")
                 .authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE)
                 .redirectUri("http://localhost:5173")
@@ -254,6 +254,38 @@ class DhubPasswordAuthClientTest {
         // ② 조달값이 claim 맵에 담겼다 — sync(claims) 는 이 맵만 본다.
         assertThat(result.claims()).containsEntry("type", "manager");
         // ① 두 호출이 모두 실제로 나갔다
+        loginServer.verify();
+        profileServer.verify();
+    }
+
+    @Test
+    @DisplayName("비밀번호 로그인은 /me 의 groups 로 부서 claim 을 채운다 (/me 1회 호출로 type 과 함께)")
+    void authenticate_injectsDeptFromProfileGroups() {
+        RestClient.Builder loginBuilder = RestClient.builder();
+        MockRestServiceServer loginServer = MockRestServiceServer.bindTo(loginBuilder).build();
+        RestClient.Builder profileBuilder = RestClient.builder();
+        MockRestServiceServer profileServer = MockRestServiceServer.bindTo(profileBuilder).build();
+
+        AuthProperties props = new AuthProperties();
+        props.setProfileEndpoint("/api/v1/auth/me");
+        ClientRegistrationRepository repo = repo(registration(ISSUER));
+        DhubUserProfileClient profileClient = new DhubUserProfileClient(profileBuilder.build(), repo, props);
+        DhubPasswordAuthClient client =
+                new DhubPasswordAuthClient(loginBuilder.build(), repo, props, profileClient);
+
+        String accessToken = jwt(SUB, LIFETIME_SEC);
+        expectLogin(loginServer, accessToken, setCookie("refresh-value-7"));
+        loginServer.expect(requestTo(USERINFO_URL))
+                .andRespond(withSuccess(userinfoBodyWithoutType(SUB), MediaType.APPLICATION_JSON));
+        // 🔴 /me 는 정확히 1회 — type·groups 를 같은 응답에서 꺼낸다(ExpectedCount 기본 once)
+        profileServer.expect(requestTo(ME_URL))
+                .andRespond(withSuccess("{\"type\":\"manager\",\"groups\":[\"innopam-group2\"]}",
+                        MediaType.APPLICATION_JSON));
+
+        PasswordLoginResult result = client.authenticate(EMAIL, "pw");
+
+        assertThat(result.claims()).containsEntry("type", "manager")
+                .containsEntry("groups", java.util.List.of("innopam-group2"));
         loginServer.verify();
         profileServer.verify();
     }

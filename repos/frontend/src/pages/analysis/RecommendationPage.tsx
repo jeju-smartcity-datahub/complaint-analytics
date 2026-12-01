@@ -34,7 +34,7 @@ import {
   type ZoneRcmdtnTrgtTypeSe,
   type ZoneRcmdtnZone,
 } from '../../api/zoneRcmdtn'
-import { formatPeriodLabel, toYmd, validateRange, type RangeError } from '../../lib/dateRange'
+import { formatPeriodLabel, recentMonthsUntilYesterday, validateRange, type RangeError } from '../../lib/dateRange'
 import type { VrblVls } from '../../api/analysisWeight'
 import {
   useAnalysisCoefficient,
@@ -152,20 +152,10 @@ function toCompactYmd(ymd: string): string {
 }
 
 /**
- * 기간 세그먼트 → 실제 조회 구간. 기준 시각은 **오늘**이다(집중구역 화면과 같은 계산).
- *
- * ⚠️ `setMonth(getMonth() - n)` 만 쓰면 **말일에 넘친다** — 3/31 에서 1개월을 빼면 2/31 이 없어
- * 3/3 으로 튕겨 구간이 줄어든다. 대상 월의 말일로 clamp 해서 3/31 → 2/28 이 되게 한다.
+ * 기간 세그먼트 → 실제 조회 구간. 기준일은 **어제**다(공용 `recentMonthsUntilYesterday` — 분석 화면 공통).
  */
 function recentMonths(months: number): DateRange {
-  const today = new Date()
-  const day = today.getDate()
-  const start = new Date(today)
-  start.setDate(1)
-  start.setMonth(start.getMonth() - months)
-  const lastDayOfStartMonth = new Date(start.getFullYear(), start.getMonth() + 1, 0).getDate()
-  start.setDate(Math.min(day, lastDayOfStartMonth))
-  return { from: toYmd(start), to: toYmd(today) }
+  return recentMonthsUntilYesterday(months)
 }
 
 /** 첫 진입 구간. 직접설정 칸과 읍면동 참고 목록(`/zones`)이 같은 값을 읽어 세그먼트와 어긋나지 않는다. */

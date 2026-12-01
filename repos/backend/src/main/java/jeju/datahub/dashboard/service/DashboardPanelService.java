@@ -15,10 +15,11 @@ public interface DashboardPanelService {
      * 집중구역 순위 (종합점수 내림차순 top N).
      *
      * <p>저장된 결과 조회가 아니라 <b>실시간 군집 분석</b>이며, 기간은 대시보드 조회단위와 무관하게
-     * <b>최근 30일 고정</b>이다 — 근거는 구현체
+     * <b>최근 1개월 고정</b>이다 — 근거는 구현체
      * {@code DashboardPanelServiceImpl#getHotspots(int, String)} 의 주석 참고.
      *
-     * <p>🔴 기준일은 오늘이 아니라 <b>최신 민원 발생일</b>이다.
+     * <p>구간은 집중구역 메뉴의 {@code 최근1개월} 과 같은 {@code [오늘 - 1개월, 오늘]} 이다(2026-11-19 —
+     * 종전 "기준일 = 최신 민원 발생일" 폐기).
      *
      * @param sggCd 시군구코드(5자리). 미전송·빈 문자열·미등록 코드면 전 지역으로 분석한다.
      */
@@ -46,20 +47,19 @@ public interface DashboardPanelService {
      *                요청자가 만든 것만 보인다. 서비스는 인증 기술을
      *                모른다 — principal 해석과 401 은 컨트롤러({@code CurrentUserResolver})가 한다.
      */
-    List<ReportVO> getRecentReports(int limit, String crtType, String ownerId);
+    List<ReportVO> getRecentReports(int limit, List<String> crtTypes, String ownerId);
 
     /** AI 추천 질문 (노출 대상, expsr_seq 오름차순 top N). */
     List<SuggestionVO> getAiSuggestions(int limit);
 
     /**
-     * 데이터 최신 갱신 — 수집 배치 4종의 마지막 <b>성공</b> 실행 시각.
+     * 데이터 최신 갱신 — 민원 경로 3종의 최신 적재일시 + 단속·공영주차장 배치의 마지막 <b>성공</b> 실행 시각.
      *
      * <p>🔴 {@code getDataStatus()}(민원이 언제 <b>발생</b>했나)와 <b>다른 사실</b>이다 — 이쪽은
-     * 원천을 언제 <b>수집</b>했나({@code batch.tb_btch_excn_hstry})이며, 화면 상단
-     * {@code 최신 갱신} 표기가 쓴다. 둘을 합치지 않는다.
+     * 데이터가 언제 <b>들어왔나</b>이며, 화면 상단 {@code 최신 갱신} 표기가 쓴다. 둘을 합치지 않는다.
      *
-     * <p>🔴 {@code items} 는 <b>항상 4행</b>이다(민원 → 단속 → 공영주차장 현황 → 이용률) —
-     * 한 번도 안 돈 잡도 {@code lastExcnDt: null} 로 채워 넣는다.
+     * <p>🔴 {@code items} 는 <b>항상 5행</b>이다(안전신문고 민원 → 국민신문고 민원 → 120만덕콜센터 민원 →
+     * 단속 → 공영주차장) — 값이 없는 데이터도 {@code crtrDt: null} 로 채워 넣는다.
      */
     DataFreshnessVO getDataFreshness();
 }

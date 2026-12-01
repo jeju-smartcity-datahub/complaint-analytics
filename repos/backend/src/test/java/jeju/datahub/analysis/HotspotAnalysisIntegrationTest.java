@@ -70,7 +70,7 @@ import jeju.datahub.analysis.service.HotspotZoneVO;
  * {@code jeju.datahub.analysis.service.impl} 의 package-private 타입이라 이 패키지에서 이름을 쓸 수 없다.
  * 같은 목적의 {@code ZoneNameCacheWriterTransactionTest} 는 그 패키지 안에 있어 스텁이 가능하다.)
  *
- * <p>로컬 PostgreSQL({@code ./local.sh infra})을 그대로 쓴다 — 모든 프로파일이 PostgreSQL 이고 H2 는 없다.
+ * <p>로컬 PostgreSQL({@code docs/설치가이드.md} 1장의 DB)을 그대로 쓴다 — 모든 프로파일이 PostgreSQL 이고 H2 는 없다.
  * 민원({@code TB_CVLCPT}) · 단속({@code TB_CRDN_DSCTN}) 적재분과 마이그레이션 53 의 가중치 시드
  * (HOTSPOT 60/40)를 전제로 한다. <b>적재 구간이 어디든 상관없다</b>(위 "데이터 독립성" 참고).
  *

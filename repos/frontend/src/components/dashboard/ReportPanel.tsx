@@ -33,7 +33,8 @@ export default function ReportPanel() {
     let cancelled = false
     // 🔴 직접 생성분만 — 자동 생성 보고서는 이 카드에 섞이지 않는다
     //    (백엔드 crtType 필터).
-    fetchReports(4, 'MANUAL')
+    //    AI 어시스턴트 보고서는 직접 생성 탭에 함께 나오므로 카드도 같은 집합(MANUAL,AI)을 본다.
+    fetchReports(4, 'MANUAL,AI')
       .then((d) => {
         if (!cancelled) setItems(d)
       })

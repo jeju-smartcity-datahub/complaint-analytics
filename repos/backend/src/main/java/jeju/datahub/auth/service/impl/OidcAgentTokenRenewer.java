@@ -3,6 +3,7 @@ package jeju.datahub.auth.service.impl;
 import static jeju.datahub.auth.service.impl.DhubTokenExchangeClient.AUDIENCE_AGENT;
 
 import jakarta.servlet.http.HttpSession;
+import jeju.datahub.agent.service.TokenRefresher;
 import jeju.datahub.auth.service.OidcLoginTokenStore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -27,8 +28,9 @@ import java.time.Duration;
  * <h2>🔴 재시도를 새로 만들지 않는다</h2>
  * {@code AgentTokenStore.withToken} 의 "선제 + upstream 401 후 1회" 가 이미 있다.
  * 교환이 실패했다고 refresh 로 한 번 더 가는 식의 <b>내부 재시도도 두지 않는다</b> — 두 겹이 되면
- * 같은 요청이 Manager 를 여러 번 친다. ⚠️ 교환만 일시 실패해도 {@code AgentTokenStore.clear} 가
- * refresh 까지 지운다(재로그인으로 복구).
+ * 같은 요청이 Manager 를 여러 번 친다. 교환 재시도는 {@code DhubTokenExchangeClient.exchange}
+ * 안 한 곳(2초 간격 2회)에만 있다. 교환 실패는
+ * {@link TokenRefresher.RefreshRetainedException} 으로 던져 refresh 를 <b>보존</b>한다(재로그인 불필요).
  *
  * <h2>🔴 {@link #SKEW} 는 {@code AgentTokenStore.REFRESH_SKEW}(60s)보다 커야 한다</h2>
  * 교환 토큰 수명은 {@code min(로그인 만료, 10분)} 이다. 같은 60s 면 로그인 잔여 61s 일 때 재교환된
@@ -71,7 +73,17 @@ public class OidcAgentTokenRenewer {
             loginStore.save(session, r);
             return r.getAccessToken().getTokenValue();
         });
-        OAuth2AccessTokenResponse agent = exchangeClient.exchange(subject, AUDIENCE_AGENT);
+        OAuth2AccessTokenResponse agent;
+        try {
+            // exchange() 가 2초 간격 2회 재시도한다(루프는 거기 한 곳뿐이다).
+            agent = exchangeClient.exchange(subject, AUDIENCE_AGENT);
+        } catch (RuntimeException e) {
+            // 교환만 실패했다 → refresh 는 살아 있다. 🔴 회전됐다면 새 값을 실어야 한다
+            //    (위 refreshLogin 이 loginStore 에 저장했다). AgentTokenStore 가 access 만 비우고 이 값을 보관한다.
+            //    refreshLogin 자체의 실패는 여기까지 오지 않는다 — 그 refresh 는 이미 죽었으니 종전대로 전부 지운다.
+            throw new TokenRefresher.RefreshRetainedException(
+                    loginStore.refreshToken(session).orElse(loginRefresh), e);
+        }
         // 회전된 로그인 refresh 를 실어 AgentTokenStore.ATTR_REFRESH 와 맞춘다.
         //    withResponse 는 tokenType·expiresAt·scopes 를 그대로 복사한다 — refresh 칸만 채운다.
         return OAuth2AccessTokenResponse.withResponse(agent)

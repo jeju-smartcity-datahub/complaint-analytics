@@ -1,6 +1,6 @@
 import Icon from '../Icon'
 import type { CommonCodeItem } from '../../api/commonCodes'
-import { SRC_ALL, type ManualReportFilter } from './manualReportFilter'
+import { AI_SRC_NM, SRC_AI, SRC_ALL, type ManualReportFilter } from './manualReportFilter'
 import SrLabel from '../common/SrLabel'
 
 /*
@@ -63,6 +63,7 @@ export default function ManualReportToolbar({
                 {o.cdNm}
               </option>
             ))}
+            <option value={SRC_AI}>{AI_SRC_NM}</option>
           </select>
         </SrLabel>
         <span className="ds-select__ic">

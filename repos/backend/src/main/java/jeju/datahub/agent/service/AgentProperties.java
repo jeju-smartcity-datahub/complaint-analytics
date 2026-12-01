@@ -153,4 +153,68 @@ public class AgentProperties {
     public void setModel(String model) {
         this.model = model;
     }
+
+    /** AI 챗 전송 재시도({@code app.agent.chat-retry.*}). */
+    private final ChatRetry chatRetry = new ChatRetry();
+
+    public ChatRetry getChatRetry() {
+        return chatRetry;
+    }
+
+    /**
+     * AI 챗 전송 재시도 설정.
+     *
+     * <p>🔴 {@code totalBudgetMs} 는 프론트 {@code CHAT_TIMEOUT_MS}·nginx {@code /api/ai/} {@code proxy_read_timeout}
+     * 과 짝이다 — 이 값을 올리면 두 곳도 함께 올린다(작으면 그쪽이 먼저 끊는다).
+     */
+    public static class ChatRetry {
+
+        /** 재전송 합산 횟수(401·5xx·타임아웃·연결 실패가 섞여도 총합). 0 이면 401 1회 재시도만 남는다. */
+        private int maxRetries = 2;
+
+        /** 재전송 사이 대기. */
+        private long delayMs = 2000;
+
+        /** "준비 중" 재확인 간격 — 횟수가 아니라 {@link #totalBudgetMs} 까지 반복한다. */
+        private long pendingPollIntervalMs = 5000;
+
+        /** 질문 1건의 전체 상한. */
+        private long totalBudgetMs = 240000;
+
+        public RetryPolicy policy() {
+            return RetryPolicy.of(maxRetries, delayMs);
+        }
+
+        public int getMaxRetries() {
+            return maxRetries;
+        }
+
+        public void setMaxRetries(int maxRetries) {
+            this.maxRetries = maxRetries;
+        }
+
+        public long getDelayMs() {
+            return delayMs;
+        }
+
+        public void setDelayMs(long delayMs) {
+            this.delayMs = delayMs;
+        }
+
+        public long getPendingPollIntervalMs() {
+            return pendingPollIntervalMs;
+        }
+
+        public void setPendingPollIntervalMs(long pendingPollIntervalMs) {
+            this.pendingPollIntervalMs = pendingPollIntervalMs;
+        }
+
+        public long getTotalBudgetMs() {
+            return totalBudgetMs;
+        }
+
+        public void setTotalBudgetMs(long totalBudgetMs) {
+            this.totalBudgetMs = totalBudgetMs;
+        }
+    }
 }

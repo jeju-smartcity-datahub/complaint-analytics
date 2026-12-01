@@ -8,7 +8,8 @@ import InfoTip from '../common/InfoTip'
  *
  * 🔴 문구는 `최근 갱신` 이다(🔁 2026-10-19 — 2026-10-01 확정이던 `최근 업데이트` 를 바꿨다.
  *    시안 번들 문구와 같아졌다. 종전 화면은 `최종 업데이트` 였다) — **여기 적힌 것이 정본**이다.
- * 🔴 출처는 민원 발생일이 아니라 **수집 배치 실행일**이다(`/api/dashboard/data-freshness`).
+ * 🔴 출처는 민원 발생일이 아니다(`/api/dashboard/data-freshness`) — 민원 3행은 경로별 최신 적재일시,
+ *    단속·공영주차장은 수집 배치 실행일이다.
  *    종전 `최종 업데이트` 가 쓰던 `/data-status` 와 다른 사실을 말한다 — 그 API 는 집중구역 카드
  *    기준일로 계속 쓰이므로 살아 있다.
  * 🔴 `DashboardPage` 가 상태를 떠안지 않게 **조회·포맷·렌더를 이 컴포넌트에 가둔다**.
@@ -64,20 +65,18 @@ export default function DataFreshness() {
       최근 갱신 {fmt(data?.latestDt ?? null)}
       <InfoTip placement="center" size={14} title="데이터 기준일" label="데이터 기준일 안내">
         <table className="freshness__table">
-          <caption className="sr-only">데이터 출처 및 갱신 주기</caption>
+          <caption className="sr-only">데이터별 기준일</caption>
           <thead>
             <tr>
               <th scope="col">데이터</th>
               <th scope="col">기준일</th>
-              <th scope="col">갱신 주기</th>
             </tr>
           </thead>
           <tbody>
             {(data?.items ?? []).map((it) => (
-              <tr key={it.jobNm}>
+              <tr key={it.dataNm}>
                 <td>{it.dataNm}</td>
-                <td>{fmt(it.lastExcnDt)}</td>
-                <td>{it.cyclNm}</td>
+                <td>{fmt(it.crtrDt)}</td>
               </tr>
             ))}
           </tbody>

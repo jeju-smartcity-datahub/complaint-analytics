@@ -7,6 +7,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.ResponseEntity;
 import org.springframework.util.StringUtils;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -33,8 +34,8 @@ import jeju.datahub.agent.service.AiMessageVO;
 import jeju.datahub.agent.service.AiSessionDetailVO;
 import jeju.datahub.agent.service.AiSessionListVO;
 import jeju.datahub.agent.service.impl.AgentApiClient;
+import jeju.datahub.agent.service.impl.AgentChatSender;
 import jeju.datahub.agent.service.impl.ChatDiagLog;
-import lombok.RequiredArgsConstructor;
 
 /**
  * AI 어시스턴트 대화 REST 컨트롤러 — 조회 + 전송
@@ -79,7 +80,6 @@ import lombok.RequiredArgsConstructor;
 @Tag(name = "AI 어시스턴트", description = "AI 대화 조회·전송·삭제 API (Agent Service 프록시 · 우리 DB 에 저장하지 않는다)")
 @RestController
 @RequestMapping("/api/ai")
-@RequiredArgsConstructor
 public class AiSessionController {
 
     // 레포 관례 — @Slf4j 가 아니라 LoggerFactory 로 선언한다
@@ -100,6 +100,24 @@ public class AiSessionController {
     private final AgentProperties agentProps;
     private final AgentTokenStore agentTokenStore;
     private final AgentApiClient agentApiClient;
+    /** 챗 전송(질문·도구 거절)의 확인 후 재시도. */
+    private final AgentChatSender chatSender;
+
+    @Autowired
+    public AiSessionController(AgentProperties agentProps, AgentTokenStore agentTokenStore,
+                               AgentApiClient agentApiClient, AgentChatSender chatSender) {
+        this.agentProps = agentProps;
+        this.agentTokenStore = agentTokenStore;
+        this.agentApiClient = agentApiClient;
+        this.chatSender = chatSender;
+    }
+
+    /** 🔴 기존 테스트 시임 — 3인자 생성(기본 재시도 정책의 전송기를 만든다). */
+    public AiSessionController(AgentProperties agentProps, AgentTokenStore agentTokenStore,
+                               AgentApiClient agentApiClient) {
+        this(agentProps, agentTokenStore, agentApiClient,
+                new AgentChatSender(agentTokenStore, agentApiClient, agentProps));
+    }
 
     /**
      * 세션 목록 — 최신순 {@code limit} 건 + {@code nextCursor}.
@@ -247,9 +265,9 @@ public class AiSessionController {
     /**
      * 두 전송 매핑의 공통 몸통.
      *
-     * <p>🔴 <b>401 재시도를 여기서 만들지 않는다</b> — {@link AgentTokenStore#withToken} 이 이미
-     * 선제 갱신 + upstream 401 후 <b>정확히 1회</b> 재시도를 한다. 여기서 또
-     * 만들면 두 겹이 되어 최대 4번 나간다.
+     * <p><b>재시도는 {@link AgentChatSender} 한 곳이다</b>(종전 "{@code withToken} 의 401 1회" 를 대체).
+     * 401·5xx·타임아웃·연결 실패를 합산 2회까지, 5xx·타임아웃은 <b>세션 상세로 먼저 확인</b>하고 다시 보낸다
+     * (같은 질문이 대화에 쌓이지 않게). 🔴 여기서 또 만들지 않는다 — 두 겹이면 같은 질문이 여러 번 나간다.
      *
      * <p>🔴 <b>{@code AiChatResponse} 조립은 컨트롤러가 한다.</b> {@code AgentApiClient} 는
      * {@link jeju.datahub.agent.service.AiMessageVO} 만 돌려준다 — 세션 ID 를 만든 주체가
@@ -266,10 +284,12 @@ public class AiSessionController {
         boolean diag = agentProps.isDiagLogEnabled();
         AtomicInteger attempt = new AtomicInteger();
         long started = System.nanoTime();
+        java.time.Instant chatStarted = chatSender.now();   // 전체 상한(240s)의 기준
         AiMessageVO message;
         try {
             try {
-                message = agentTokenStore.withToken(session, t -> {
+                // 확인 후 재시도(401·연결 실패 → 재전송 · 5xx·타임아웃 → 세션 상세로 확인)는 전송기 한 곳이다.
+                message = chatSender.send(session, sessionId, request.getMessage(), chatStarted, t -> {
                     ChatDiagLog.apiAttempt(diag, sessionId, attempt.incrementAndGet(), t);
                     return agentApiClient.sendMessage(t, sessionId, request.getMessage());
                 });
@@ -280,7 +300,8 @@ public class AiSessionController {
                 //    🔴 거절 뒤에도 또 도구 호출이면 rejectToolCalls 가 409 AGENT_TOOL_CALL_UNRESOLVED 로 끝낸다(1회뿐).
                 log.warn("[agent-api] tool_call auto-reject — sessionId={} name={} count={}",
                         sessionId, pending.getToolNames(), pending.getToolCallIds().size());
-                message = agentTokenStore.withToken(session,
+                // 🔴 시간 상한은 질문과 같은 시작 시각 기준이다(따로 잡으면 240s + 240s 로 프론트 245s 를 넘는다).
+                message = chatSender.reject(session, sessionId, pending.getToolCallIds(), chatStarted,
                         t -> agentApiClient.rejectToolCalls(t, sessionId, pending.getToolCallIds()));
             }
         } catch (AgentApiException e) {

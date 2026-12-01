@@ -34,7 +34,7 @@ import NegEmdCompareCard from '../components/complaints/NegEmdCompareCard'
 import DataFreshness from '../components/dashboard/DataFreshness'
 import { buildComplaintReportHtml } from '../lib/analysis/complaintReportTemplate'
 import { FOCUS_EMD_MISSING_MESSAGE, readComplaintFocus } from '../lib/complaintFocus'
-import { daysUntilYesterday, recentDays, validateRange } from '../lib/dateRange'
+import { DEFAULT_COMPLAINT_RANGE, recentDays, validateRange } from '../lib/dateRange'
 import { exportDocx, exportPdf } from '../lib/report/reportExport'
 import { compareLabel, periodLabel } from '../components/complaints/periodText'
 
@@ -122,12 +122,12 @@ const MODAL_MSG: CSSProperties = {
 const EXPORT_ITEM_DISABLED: CSSProperties = { opacity: 0.5, cursor: 'not-allowed' }
 
 export default function ComplaintsPage() {
-  const [unit, setUnit] = useState<Unit>('어제')
-  const [range, setRange] = useState<{ from: string; to: string } | null>(null)
+  const [unit, setUnit] = useState<Unit>('월간')
+  // 진입 시 기간은 고정 구간(`DEFAULT_COMPLAINT_RANGE`). 조회 단위를 누르면 상대 구간으로 돌아간다.
+  const [range, setRange] = useState<{ from: string; to: string } | null>(() => ({ ...DEFAULT_COMPLAINT_RANGE }))
   const [dateOpen, setDateOpen] = useState(false)
   const [exportOpen, setExportOpen] = useState(false)
-  // 기본 구간은 어제까지 30일(월간과 같은 구간).
-  const [{ from: defFrom, to: defTo }] = useState(() => daysUntilYesterday(30))
+  const { from: defFrom, to: defTo } = DEFAULT_COMPLAINT_RANGE
   const [from, setFrom] = useState(defFrom)
   const [to, setTo] = useState(defTo)
   const [sggCd, setSggCd] = useState('')

@@ -241,6 +241,35 @@ class ReportOwnerFilterTest {
     }
 
     @Test
+    @DisplayName("1-1. 직접 생성 탭(crtType=MANUAL,AI) — 내 MANUAL + 내 AI 가 한 목록 · 남의 것은 없다 · AUTO 를 섞으면 400")
+    void manualAndAiListedTogether() throws Exception {
+        PageResponse<ReportListVO> page = reportService.selectReports(List.of("MANUAL", "AI"), u1,
+                ReportListFilter.NONE, 0, 100);
+        List<Long> ids = page.getContent().stream().map(ReportListVO::getRptpId).toList();
+        assertThat(ids).as("내 MANUAL 과 내 AI 가 함께 보인다").contains(u1Manual1, u1Manual2, u1Ai);
+        assertThat(ids).as("🔴 남의 것·과거 system 행은 여전히 없다").doesNotContain(u2Manual, legacyManual);
+        assertThat(ownersOf(ids)).as("합친 목록의 생성자 집합").containsOnly(u1);
+        assertThat(page.getTotalElements()).as("총건수 = 내 MANUAL + 내 AI")
+                .isEqualTo(countReports("MANUAL", u1) + countReports("AI", u1));
+
+        // HTTP — 쉼표 구분 바인딩이 실제로 동작하는가
+        var ok = restTemplate.exchange(REPORTS_URL + "?crtType=MANUAL,AI&size=100", HttpMethod.GET,
+                new HttpEntity<>(session), String.class);
+        assertThat(ok.getStatusCode()).isEqualTo(HttpStatus.OK);
+        var content = new com.fasterxml.jackson.databind.ObjectMapper().readTree(ok.getBody()).get("content");
+        List<Long> httpIds = new ArrayList<>();
+        content.forEach(n -> httpIds.add(n.get("rptpId").asLong()));
+        assertThat(httpIds).as("HTTP 목록도 같다").contains(u1Manual1, u1Ai).doesNotContain(u2Manual);
+
+        for (String bad : new String[] {"AUTO,MANUAL", "AI,AUTO", "MANUAL,NOPE", ","}) {
+            assertThat(restTemplate.exchange(REPORTS_URL + "?crtType=" + bad + "&size=100", HttpMethod.GET,
+                    new HttpEntity<>(session), String.class).getStatusCode())
+                    .as("🔴 crtType=%s — AUTO 혼합·미등록·빈 값은 400", bad)
+                    .isEqualTo(HttpStatus.BAD_REQUEST);
+        }
+    }
+
+    @Test
     @DisplayName("2. 🔴 AUTO 목록 — 기대 결과표 4명 × 3행 (생성자와 무관)")
     void autoListFollowsDeptAndAdminMatrix() {
         assumeAdminRolesHoldM0402();
@@ -256,13 +285,13 @@ class ReportOwnerFilterTest {
         assertThat(mine).as("mock-user(부서 NULL) — ALL 만").contains(autoAll).doesNotContain(autoA, autoB);
 
         // 총건수는 같은 규칙의 독립 SQL 과 같다 — 목록과 총건수가 같은 조각을 쓴다
-        assertThat(reportService.selectReports("AUTO", USER_A, ReportListFilter.NONE, 0, 1).getTotalElements())
+        assertThat(reportService.selectReports(List.of("AUTO"), USER_A, ReportListFilter.NONE, 0, 1).getTotalElements())
                 .as("부서 A 사용자의 AUTO 총건수 = ALL + A").isEqualTo(countAutoInDepts(DEPT_ALL, DEPT_A));
-        assertThat(reportService.selectReports("AUTO", USER_NULL, ReportListFilter.NONE, 0, 1).getTotalElements())
+        assertThat(reportService.selectReports(List.of("AUTO"), USER_NULL, ReportListFilter.NONE, 0, 1).getTotalElements())
                 .as("부서 NULL 사용자의 AUTO 총건수 = ALL 만").isEqualTo(countAutoInDepts(DEPT_ALL));
-        assertThat(reportService.selectReports("AUTO", USER_SVC, ReportListFilter.NONE, 0, 1).getTotalElements())
+        assertThat(reportService.selectReports(List.of("AUTO"), USER_SVC, ReportListFilter.NONE, 0, 1).getTotalElements())
                 .as("관리자의 AUTO 총건수 = 전건").isEqualTo(countReports("AUTO", null));
-        assertThat(reportService.selectReports("AUTO", USER_SYS, ReportListFilter.NONE, 0, 1).getTotalElements())
+        assertThat(reportService.selectReports(List.of("AUTO"), USER_SYS, ReportListFilter.NONE, 0, 1).getTotalElements())
                 .as("관리자의 AUTO 총건수 = 전건").isEqualTo(countReports("AUTO", null));
     }
 
@@ -348,7 +377,7 @@ class ReportOwnerFilterTest {
     void serviceWithNullOwnerReturnsNothing() {
         // AUTO 도 판정에 보는 사람이 필요해져 ownerId=null 이면 0건이다(종전엔 전건이었다)
         for (String crtType : new String[] {"MANUAL", "AI", "AUTO"}) {
-            PageResponse<ReportListVO> page = reportService.selectReports(crtType, null, ReportListFilter.NONE, 0, 100);
+            PageResponse<ReportListVO> page = reportService.selectReports(List.of(crtType), null, ReportListFilter.NONE, 0, 100);
             assertThat(page.getTotalElements()).as("crtType=%s · ownerId=null", crtType).isZero();
             assertThat(page.getContent()).as("crtType=%s · ownerId=null", crtType).isEmpty();
         }
@@ -362,7 +391,7 @@ class ReportOwnerFilterTest {
         assertThat(reports("MANUAL").getContent().stream().map(ReportListVO::getRptpId).toList())
                 .doesNotContain(legacyManual);
         // 남(u2)의 눈으로도 없다 — 서비스를 직접 불러 세션 없이 확인한다
-        assertThat(reportService.selectReports("MANUAL", U2, ReportListFilter.NONE, 0, 100).getContent().stream()
+        assertThat(reportService.selectReports(List.of("MANUAL"), U2, ReportListFilter.NONE, 0, 100).getContent().stream()
                 .map(ReportListVO::getRptpId).toList())
                 .as("소유자가 누구든 'system' 행은 그의 것이 아니다")
                 .doesNotContain(legacyManual)
@@ -420,7 +449,7 @@ class ReportOwnerFilterTest {
     private PageResponse<ReportListVO> reports(String crtType) {
         // PageResponse 는 기본 생성자가 없어 역직렬화할 수 없다 — 서비스를 직접 불러 같은 값을 본다.
         // HTTP 경로(401·200)는 위 케이스 3·5 가 상태코드로 지킨다.
-        return reportService.selectReports(crtType, u1, ReportListFilter.NONE, 0, 100);
+        return reportService.selectReports(List.of(crtType), u1, ReportListFilter.NONE, 0, 100);
     }
 
     private HttpStatus detailStatus(long rptpId) {
@@ -453,7 +482,7 @@ class ReportOwnerFilterTest {
 
     /** 목록에서 [ALL, A, B] 각각이 보이는지 단언한다. */
     private void assertAutoVisibility(String userId, boolean all, boolean a, boolean b) {
-        List<Long> ids = reportService.selectReports("AUTO", userId, ReportListFilter.NONE, 0, 100).getContent().stream()
+        List<Long> ids = reportService.selectReports(List.of("AUTO"), userId, ReportListFilter.NONE, 0, 100).getContent().stream()
                 .map(ReportListVO::getRptpId).toList();
         assertVisible(ids, userId, autoAll, "ALL", all);
         assertVisible(ids, userId, autoA, "A", a);

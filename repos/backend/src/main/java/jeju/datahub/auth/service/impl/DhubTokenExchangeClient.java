@@ -29,7 +29,10 @@ import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 import org.springframework.util.StringUtils;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
 
+import jeju.datahub.agent.service.RetryPolicy;
+import jeju.datahub.agent.service.Sleeper;
 import jeju.datahub.auth.service.AuthProperties;
 
 /**
@@ -65,6 +68,8 @@ import jeju.datahub.auth.service.AuthProperties;
  *
  * <h2>🔒 로깅</h2>
  * <b>토큰·secret 은 어떤 레벨로도 남기지 않는다.</b> 남기는 것은 audience·수명(초)·회전 여부·{@code error} 코드뿐이다.
+ * 진단 스위치({@code AUTH_DIAG_LOG})를 켜면 {@link AuthDiagHttpInterceptor} 가 요청 파라미터·응답 본문을
+ * <b>마스킹해</b> 추가로 남긴다({@code [oidc-diag] http 요청/응답}).
  * 로그 태그는 {@code [token-exchange]} — E2E 판정이 이 INFO 줄을 센다
  * ({@code AgentTokenStore} 의 갱신 성공 로그는 DEBUG 라 판정에 못 쓴다).
  *
@@ -108,6 +113,10 @@ public class DhubTokenExchangeClient {
     private final RestClientTokenExchangeTokenResponseClient exchangeClient;
     private final RestClientRefreshTokenTokenResponseClient refreshClient;
 
+    /** 교환 재시도. 목 생성자 기본값은 {@link RetryPolicy#none()}(기존 테스트가 1회 호출을 기대한다). */
+    private RetryPolicy retryPolicy = RetryPolicy.none();
+    private Sleeper sleeper = Sleeper.THREAD;
+
     /**
      * 🔴 {@code @Autowired} 필수 — 생성자가 2개다.
      *
@@ -121,10 +130,19 @@ public class DhubTokenExchangeClient {
             ClientRegistrationRepository repo,
             AuthProperties props,
             @Value("${app.auth.token-exchange.connect-timeout-ms:2000}") int connectTimeoutMs,
-            @Value("${app.auth.token-exchange.read-timeout-ms:5000}") int readTimeoutMs) {
+            @Value("${app.auth.token-exchange.read-timeout-ms:5000}") int readTimeoutMs,
+            @Value("${app.auth.token-exchange.retry.max-retries:2}") int retryMax,
+            @Value("${app.auth.token-exchange.retry.delay-ms:2000}") long retryDelayMs) {
         this(builder.requestFactory(timeoutFactory(connectTimeoutMs, readTimeoutMs)),
                 repo,
                 props);
+        this.retryPolicy = RetryPolicy.of(retryMax, retryDelayMs);
+    }
+
+    /** 🔴 테스트 시임(package-private) — 재시도 정책과 대기를 갈아끼운다(실제로 자지 않게). */
+    void retry(RetryPolicy policy, Sleeper sleeper) {
+        this.retryPolicy = policy;
+        this.sleeper = sleeper;
     }
 
     /** 🔴 목 주입 지점(package-private) — 조립 전 builder 를 받아 운영과 같은 {@link #oauth2} 를 거친다. */
@@ -134,7 +152,10 @@ public class DhubTokenExchangeClient {
             AuthProperties props) {
         this.repo = repo;
         this.props = props;
-        RestClient rest = oauth2(builder).build();
+        // 🔴 한시적 진단 로그. 스위치 OFF 면 인터셉터가 그냥 통과시킨다(토큰·secret 은 마스킹).
+        RestClient rest = oauth2(builder)
+                .requestInterceptor(new AuthDiagHttpInterceptor(props::isDiagLogEnabled, "token-endpoint"))
+                .build();
 
         this.exchangeClient = new RestClientTokenExchangeTokenResponseClient();
         this.exchangeClient.setRestClient(rest);
@@ -151,8 +172,9 @@ public class DhubTokenExchangeClient {
     /**
      * 표준 클라이언트 기본 {@code RestClient} 와 같은 구성 — 🔴 빠뜨리면 응답 파싱
      * ({@code expires_in} → {@code expiresAt})·4xx 의 OAuth2 {@code error} 변환이 깨진다.
+     * {@code AuthController} 콜백의 코드 교환도 진단 로그가 켜졌을 때 이 구성을 쓴다(그래서 public).
      */
-    static RestClient.Builder oauth2(RestClient.Builder builder) {
+    public static RestClient.Builder oauth2(RestClient.Builder builder) {
         return builder
                 .messageConverters(converters -> {
                     converters.clear();
@@ -178,9 +200,28 @@ public class DhubTokenExchangeClient {
      *
      * @param subjectToken 로그인 access_token (🔴 refresh_token 불가 — 안내 §2)
      * @param audience     {@link #AUDIENCE_AGENT} 또는 {@link #AUDIENCE_MANAGER}
-     * @throws DhubTokenExchangeException 실패 전부 — 삼킬지는 호출부가 정한다(vs)
+     * <h2>재시도</h2>
+     * 실패하면 {@code app.auth.token-exchange.retry} 정책대로(기본 2초 간격 2회) 다시 교환한다 —
+     * 🔴 에러 코드를 가리지 않는다(요청). 재시도하지 않는 것은 <b>입력이 빈 경우</b>와 <b>registration 부재</b>뿐이다
+     * (몇 번 해도 같다). 🔴 <b>Agent 토큰 갱신 경로 전용</b>이다 — 로그인 콜백은 {@link #exchangeOnce} 를 쓴다.
+     * 🔴 루프는 여기 한 곳뿐이다 — 호출부에 또 만들지 않는다(두 겹이면 Manager 를 최대 9번 친다).
+     *
+     * @throws DhubTokenExchangeException 실패 전부 — 삼킬지는 호출부가 정한다
      */
     public OAuth2AccessTokenResponse exchange(String subjectToken, String audience) {
+        return exchange(subjectToken, audience, retryPolicy);
+    }
+
+    /**
+     * <b>재시도 없이 1회만</b> 교환한다. 로그인 콜백 전용.
+     * IdP 장애 시 로그인 화면을 최대 ~50s 붙잡지 않기 위해서다 — 실패해도 refresh 가 보존돼
+     * 다음 AI 요청의 갱신 경로({@link #exchange})가 재시도로 회복한다.
+     */
+    public OAuth2AccessTokenResponse exchangeOnce(String subjectToken, String audience) {
+        return exchange(subjectToken, audience, RetryPolicy.none());
+    }
+
+    private OAuth2AccessTokenResponse exchange(String subjectToken, String audience, RetryPolicy policy) {
         if (!StringUtils.hasText(subjectToken) || !StringUtils.hasText(audience)) {
             throw new DhubTokenExchangeException(ERROR_INVALID_REQUEST);
         }
@@ -189,13 +230,26 @@ public class DhubTokenExchangeClient {
         OAuth2AccessToken subject =
                 new OAuth2AccessToken(OAuth2AccessToken.TokenType.BEARER, subjectToken, null, null);
 
-        OAuth2AccessTokenResponse res;
-        try {
-            res = exchangeClient.getTokenResponse(new AudienceTokenExchangeGrantRequest(reg, subject, audience));
-        } catch (OAuth2AuthorizationException e) {
-            String code = errorCode(e);
-            log.warn(LOG_TAG + "exchange failed audience={} error={}", audience, code);
-            throw new DhubTokenExchangeException(code, e);
+        int attempts = policy.maxRetries() + 1;
+        OAuth2AccessTokenResponse res = null;
+        for (int attempt = 1; ; attempt++) {
+            try {
+                res = exchangeClient.getTokenResponse(new AudienceTokenExchangeGrantRequest(reg, subject, audience));
+                break;
+            } catch (OAuth2AuthorizationException e) {
+                String code = errorCode(e);
+                log.warn(LOG_TAG + "exchange failed audience={} error={} attempt={}/{}", audience, code, attempt, attempts);
+                if (attempt >= attempts || !sleeper.sleep(policy.delay())) {
+                    throw new DhubTokenExchangeException(code, e);
+                }
+            } catch (RestClientException e) {
+                // 표준 클라이언트가 대부분 OAuth2AuthorizationException 으로 감싸지만, 감싸지 않은 전송 오류도 같은 정책으로 본다.
+                log.warn(LOG_TAG + "exchange failed audience={} error={} attempt={}/{}",
+                        audience, e.getClass().getSimpleName(), attempt, attempts);
+                if (attempt >= attempts || !sleeper.sleep(policy.delay())) {
+                    throw e;   // 종전과 같은 타입으로 나간다 — 호출부의 catch 가 그대로 받는다
+                }
+            }
         }
         long expiresIn = expiresInSec(res);
         log.info(LOG_TAG + "exchange ok audience={} expiresIn={}s", audience, expiresIn);

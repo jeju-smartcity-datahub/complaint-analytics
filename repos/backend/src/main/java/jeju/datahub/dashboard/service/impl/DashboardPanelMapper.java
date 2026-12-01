@@ -6,6 +6,7 @@ import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
 import jeju.datahub.dashboard.service.AnalysisVO;
+import jeju.datahub.dashboard.service.CvlcptLoadDtVO;
 import jeju.datahub.dashboard.service.DataFreshnessItemVO;
 import jeju.datahub.dashboard.service.ReportVO;
 import jeju.datahub.dashboard.service.SuggestionVO;
@@ -35,7 +36,7 @@ public interface DashboardPanelMapper {
 
     /**
      * 최근 리포트: crt_ymd 내림차순 top N. TB_COM_CD 조인으로 상태명.
-     * crtType 이 null 이 아니면 그 생성구분(RPTP_CRT_TYPE_CD)으로 좁힌다.
+     * crtTypes 가 null 이 아니면 그 생성구분(RPTP_CRT_TYPE_CD, 1개 이상)으로 좁힌다.
      *
      * <p>🔴 {@code @Param} 필수 — 2인자가 되면서 MyBatis 가 인자 이름을 잃어
      * 런타임 {@code Parameter 'limit' not found} 로 500 이 된다(컴파일은 통과한다).
@@ -45,7 +46,7 @@ public interface DashboardPanelMapper {
      * {@code no getter for 'ownerId'} 로 500 이다. {@code null} 이면 0건이다(미인증 전체 공개 방지).
      */
     List<ReportVO> selectRecentReports(@Param("limit") int limit,
-                                       @Param("crtType") String crtType,
+                                       @Param("crtTypes") List<String> crtTypes,
                                        @Param("ownerId") String ownerId);
 
     /** AI 추천 질문: expsr_yn=true, expsr_seq 오름차순 top N (parking.TB_FAQ). */
@@ -66,9 +67,16 @@ public interface DashboardPanelMapper {
      * {@code list}/{@code collection} 이름으로만 노출해 {@code Parameter 'jobNms' not found}
      * 런타임 예외가 난다(컴파일은 통과한다).
      *
-     * <p>⚠️ 한 번도 안 돈 잡은 결과에 <b>없다</b> — 4행 고정은 서비스가 채운다.
+     * <p>⚠️ 한 번도 안 돈 잡은 결과에 <b>없다</b> — 5행 고정은 서비스가 채운다.
      *
-     * @return {@code jobNm} + {@code lastExcnDt} 만 채운 행들({@code dataNm}·{@code cyclNm} 은 null)
+     * @return {@code jobNm} + {@code crtrDt} 만 채운 행들({@code dataNm} 은 null)
      */
     List<DataFreshnessItemVO> selectDataFreshness(@Param("jobNms") List<String> jobNms);
+
+    /**
+     * 데이터 최신 갱신일: 민원 경로(src_path)별 최신 적재일시.
+     *
+     * <p>⚠️ 민원이 없는 경로는 결과에 <b>없다</b> — 5행 고정은 서비스가 채운다.
+     */
+    List<CvlcptLoadDtVO> selectCvlcptLastLoadDt(@Param("srcPaths") List<String> srcPaths);
 }

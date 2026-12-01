@@ -30,7 +30,7 @@ public interface ReportMapper {
      * {@code ownerWhere} 조각이 OGNL 로 읽으므로, 빠지면 컴파일은 통과하고 <b>호출 시점</b>에
      * {@code no getter for 'ownerId'} 로 500 이 된다.
      *
-     * @param crtType 생성구분 (AUTO | MANUAL | AI)
+     * @param crtTypes 생성구분 목록 (AUTO | MANUAL | AI — 1개 이상, AUTO 는 단독. 컨트롤러가 검증)
      * @param ownerId 요청자의 {@code TB_USER.user_id}. {@code null} 이면 MANUAL·AI 는 0건이다
      *                (미인증 전체 공개 방지 — 운영 체인은 401 이 먼저라 도달하지 않는 방어선)
      * @param filter  목록 필터. 🔴 {@code @Param("filter")} 필수 — XML {@code listFilterWhere} 가
@@ -38,7 +38,7 @@ public interface ReportMapper {
      * @param size    LIMIT
      * @param offset  OFFSET (page * size — 오버플로를 피해 long 으로 받는다)
      */
-    List<ReportListVO> selectReportList(@Param("crtType") String crtType,
+    List<ReportListVO> selectReportList(@Param("crtTypes") List<String> crtTypes,
                                         @Param("ownerId") String ownerId,
                                         @Param("filter") ReportListFilter filter,
                                         @Param("size") int size,
@@ -50,7 +50,7 @@ public interface ReportMapper {
      * <p>🔴 목록과 <b>같은 {@code ownerWhere}·{@code listFilterWhere} 조각</b>을 쓴다 — 조건이 갈리면
      * 페이지네이션이 어긋난다. {@code filter} 도 {@code @Param} 필수다.
      */
-    int selectReportCount(@Param("crtType") String crtType, @Param("ownerId") String ownerId,
+    int selectReportCount(@Param("crtTypes") List<String> crtTypes, @Param("ownerId") String ownerId,
                           @Param("filter") ReportListFilter filter);
 
     /**

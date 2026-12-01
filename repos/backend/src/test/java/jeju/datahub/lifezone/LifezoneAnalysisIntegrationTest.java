@@ -56,7 +56,7 @@ import jeju.datahub.lifezone.service.LifezoneTarget;
  *
  * <p>{@code HotspotAnalysisIntegrationTest}와 같은 전략이다 —
  * {@code RANDOM_PORT} + {@link TestRestTemplate} 로 실제 HTTP 를 태우고, 로컬 PostgreSQL
- * ({@code ./local.sh infra})의 적재분을 그대로 쓴다. {@code @Transactional} 롤백은 쓰지 않는다
+ * ({@code docs/설치가이드.md} 1장의 DB)의 적재분을 그대로 쓴다. {@code @Transactional} 롤백은 쓰지 않는다
  * (요청이 별도 스레드·별도 커넥션이라 테스트 트랜잭션이 서버 쪽을 감싸지 못한다). 이 API 는
  * <b>조회 전용</b>이다 — 케이스 16 이 그것을 직접 단언한다. 🔁 단 케이스 24~26만 구역명 캐시
  * ({@code tb_zone_nm_cache}) 1행을 심고, {@code @AfterEach} {@link #restorePlantedZoneName()} 가
@@ -139,8 +139,13 @@ class LifezoneAnalysisIntegrationTest {
     private static final BigDecimal LOT_MIN = new BigDecimal("126");
     private static final BigDecimal LOT_MAX = new BigDecimal("127");
 
-    /** 격자 폴백 구역명의 꼬리 — {@code {읍면동명} 격자 {코드}} / {@code 격자 {코드}} 양쪽에 공통이다. */
-    private static final String GRID_NM_MARK = "격자 ";
+    /**
+     * 기대 폴백 구역명 — {@code {읍면동명}}, 읍면동이 없으면 {@code 격자 {코드}}
+     * (종전 {@code {읍면동명} 격자 {코드}} 에서 격자코드를 뺐다 · 서비스 {@code fallbackZoneNm} 과 같은 규칙).
+     */
+    private static String expectedFallbackNm(String emdNm, String gridCd) {
+        return emdNm == null || emdNm.isBlank() ? "격자 " + gridCd : emdNm.trim();
+    }
 
     /** 응답 전용 역직렬화기 (클래스 주석 "⚠️ 응답 역직렬화" 참고). */
     private static final ObjectMapper RESPONSE_MAPPER = responseMapper();
@@ -772,10 +777,7 @@ class LifezoneAnalysisIntegrationTest {
             } else {
                 assertThat(cell.getCntrPoiNm())
                         .as("cells[%d] (%s) — 캐시가 없는 셀은 폴백이다(셀이 외부를 불렀다면 여기서 걸린다)", i, cell.getGridCd())
-                        .endsWith(GRID_NM_MARK + cell.getGridCd());
-                if (cell.getEmdNm() != null && !cell.getEmdNm().isBlank()) {
-                    assertThat(cell.getCntrPoiNm()).startsWith(cell.getEmdNm());
-                }
+                        .isEqualTo(expectedFallbackNm(cell.getEmdNm(), cell.getGridCd()));
             }
             assertThat(cell.getCntrPoiNm())
                     .as("resolver 자기 폴백('… 일대' · '위치 미상')은 셀에 실리지 않는다")
@@ -907,7 +909,7 @@ class LifezoneAnalysisIntegrationTest {
     }
 
     @Test
-    @DisplayName("26. 캐시가 NOT_FOUND(확정 실패)면 셀은 이름을 쓰지 않고 '… 격자 {코드}' 폴백이다")
+    @DisplayName("26. 캐시가 NOT_FOUND(확정 실패)면 셀은 이름을 쓰지 않고 읍면동명 폴백이다")
     void notFoundCacheFallsBackToGridName() {
         LifezoneAnalysisResultVO first = analyzeOk(fullPeriod());
         List<LifezoneCellVO> unranked = unrankedCells(first);
@@ -921,7 +923,7 @@ class LifezoneAnalysisIntegrationTest {
         assertThat(again.getCntrPoiNm())
                 .as("%s — NOT_FOUND 캐시는 셀 이름이 되지 않는다", target.getGridCd())
                 .isNotEqualTo(planted)
-                .endsWith(GRID_NM_MARK + target.getGridCd());
+                .isEqualTo(expectedFallbackNm(target.getEmdNm(), target.getGridCd()));
     }
 
     @Test

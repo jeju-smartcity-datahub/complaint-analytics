@@ -62,7 +62,7 @@ import jeju.datahub.support.IntegrationLoginSupport;
  * 깨지는 단언이 된다. <b>상태코드만</b> 본다. 같은 이유로 실패가 예상되는 호출은 응답 타입을
  * {@code String.class} 로 받는다.
  *
- * <p>로컬 PostgreSQL({@code ./local.sh infra})을 그대로 쓴다 — 모든 프로파일이 PostgreSQL 이고 H2 는 없다.
+ * <p>로컬 PostgreSQL({@code docs/설치가이드.md} 1장의 DB)을 그대로 쓴다 — 모든 프로파일이 PostgreSQL 이고 H2 는 없다.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class ComplaintReportIntegrationTest {

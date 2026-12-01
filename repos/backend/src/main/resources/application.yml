@@ -182,6 +182,12 @@ app:
     token-exchange:
       connect-timeout-ms: 2000
       read-timeout-ms: 5000
+      # 교환 실패 재시도. 🔴 Agent 토큰 갱신 경로(OidcAgentTokenRenewer)에만 걸린다 —
+      #    로그인 콜백은 1회만 교환한다(IdP 장애 시 로그인을 최대 ~50s 붙잡지 않게. 실패해도 refresh 가
+      #    보존돼 다음 AI 요청의 갱신이 이 재시도로 회복한다). refresh_token grant 는 재시도하지 않는다(회전형).
+      retry:
+        max-retries: 2
+        delay-ms: 2000
     # ⚠️ success/failure-redirect-url 은 두지 않는다 — 옵션 B라 리다이렉트 판단은 전부 프론트다.
 
   # 내부 API (배치 → 백엔드) 인증 — X-API-Key
@@ -238,6 +244,15 @@ app:
     #    5s 에서는 7% 가 502 였다. 30s 로 여유를 둔다(그동안 요청 스레드를 점유한다).
     #    🔴 프론트 fetchAiSession 의 axios timeout(35s)이 이 값 + connect(2s)보다 커야 한다(작으면 프론트가 먼저 끊는다).
     detail-read-timeout-ms: ${AGENT_DETAIL_READ_TIMEOUT_MS:30000}
+    # 챗 전송 재시도 (AgentChatSender). 계약은 docs/API명세/ai-assistant.md 4절.
+    #   401·연결 실패 → 2s 뒤 재전송 · 5xx·읽기 타임아웃 → 세션 상세로 "받았나/답이 있나" 를 먼저 보고
+    #   (답 있음 → 그 답 · 준비 중 → 5s 간격 재확인 · 안 닿음 → 재전송). 같은 질문이 대화에 쌓이지 않게 한다.
+    #   🔴 total-budget-ms 는 프론트 CHAT_TIMEOUT_MS(245_000)·nginx /api/ai/ proxy_read_timeout(250s) 과 짝이다.
+    chat-retry:
+      max-retries: 2                 # 재전송 합산 횟수. 0 이면 종전(401 1회 재시도만)
+      delay-ms: 2000
+      pending-poll-interval-ms: 5000 # "준비 중" 재확인 간격 — 횟수가 아니라 total-budget-ms 까지 반복
+      total-budget-ms: 240000
     default-limit: 20
     # 🔴 한시적 진단 로그(ChatDiagLog). 켜면 /api/ai/messages · /v1/chat/completions 의
     #    질문·답변 **원문**이 INFO 로 남는다. AGENT_DIAG_LOG 가 없으면 AUTH_DIAG_LOG 를 따른다.
@@ -261,7 +276,7 @@ analysis:
     max-consecutive-transient: 3   # 이만큼 연속 일시 실패하면 그 요청은 외부 조회를 멈춘다 — 장애 시 요청 점유를 약 24초로 묶는다
     vworld:
       # 배치와 같은 서버사이드 키다 — 루트 .env 의 VWORLD_API_KEY.
-      # 로컬은 local.sh 가 export 하고, dev 는 docker-compose.yml 의 backend 서비스가 주입한다.
+      # 로컬은 환경변수로 직접 export 하고, dev 는 docker-compose.yml 의 backend 서비스가 주입한다.
       # 호스트만 적는다(경로 /req/... 는 클라이언트가 붙인다). 🔴 끝에 / 금지 — //req/search 가 된다.
       # 프록시 경유 환경이면 루트 .env 의 VWORLD_BASE_URL 로 바꾼다(배치와 같은 키).
       base-url: ${VWORLD_BASE_URL:https://api.vworld.kr}

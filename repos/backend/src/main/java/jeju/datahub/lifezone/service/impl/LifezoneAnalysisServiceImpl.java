@@ -356,7 +356,10 @@ public class LifezoneAnalysisServiceImpl extends EgovAbstractServiceImpl impleme
     // ─────────────────────────────────────────────────────────────────────────────
 
     /**
-     * 생활권 폴백 구역명 — {@code {읍면동명} 격자 {격자코드}}, 읍면동이 없으면 {@code 격자 {격자코드}}.
+     * 생활권 폴백 구역명 — {@code {읍면동명}}, 읍면동이 없으면 {@code 격자 {격자코드}}.
+     *
+     * <p>종전 {@code {읍면동명} 격자 {격자코드}} 에서 격자코드를 뺐다(사용자 요청 — POI·주소를 모두
+     * 못 찾은 셀은 팝업에 행정동만 보인다). 읍면동도 없을 때만 이름이 비지 않게 격자코드를 남긴다.
      *
      * <p>🔴 <b>이 문구의 유일한 출처</b>다. 같은 패키지의 {@code LifezoneReportServiceImpl} 이
      * 보고서 스냅샷을 복원할 때도 이 메서드를 부른다 — {@code cells[].cntrPoiNm} 은 전량이라
@@ -367,7 +370,7 @@ public class LifezoneAnalysisServiceImpl extends EgovAbstractServiceImpl impleme
         if (emdNm == null || emdNm.isBlank()) {
             return "격자 " + gridCd;
         }
-        return emdNm.trim() + " 격자 " + gridCd;
+        return emdNm.trim();
     }
 
     /**
@@ -394,7 +397,7 @@ public class LifezoneAnalysisServiceImpl extends EgovAbstractServiceImpl impleme
      *
      * <p>⚠️ {@link ZoneNameResolver} 자체 폴백은 {@code {읍면동명} 일대}·{@code 위치 미상}
      * ({@code SRC_EMD})이라 생활권 화면 문구와 어긋난다. <b>그 경우 생활권 폴백
-     * ({@code {읍면동명} 격자 {코드}})으로 되돌리는 것은 이 서비스의 책임</b>이다 — resolver 를
+     * ({@code {읍면동명}})으로 되돌리는 것은 이 서비스의 책임</b>이다 — resolver 를
      * 고치면 집중구역 문구까지 바뀌므로 호출 쪽에서 흡수한다.
      *
      * <p>세션은 요청 1건마다 새로 만든다(빈에 상태를 두면 동시 요청이 외부 호출 상한을 나눠 쓴다).
@@ -404,7 +407,7 @@ public class LifezoneAnalysisServiceImpl extends EgovAbstractServiceImpl impleme
      * <p>⚠️ <b>순위 행 수가 세션 외부 조회 상한({@code analysis.zone-name.max-lookups-per-run}, 기본 50)을
      * 넘으면</b>(상한 없는 순위) 캐시에 없는 뒤쪽 행은 {@link ZoneNameResolver.Session#resolve} 가
      * 예외 없이 {@code SRC_EMD} 폴백({@code … 일대})을 돌려주고(WARN 1줄/행), {@link #resolveRankNm} 이
-     * 그것을 생활권 폴백 {@code {읍면동} 격자 {코드}} 로 되돌린다. <b>순위 자체는 끊기지 않는다</b> —
+     * 그것을 생활권 폴백 {@code {읍면동}} 로 되돌린다. <b>순위 자체는 끊기지 않는다</b> —
      * 이름만 폴백이다. 캐시 히트는 상한을 소모하지 않으므로 같은 조회를 반복하면 POI 이름이 늘어난다.
      */
     private List<LifezoneRankVO> buildRanking(List<CellPair> pairs, int limit) {

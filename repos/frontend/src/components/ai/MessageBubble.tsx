@@ -4,6 +4,7 @@ import remarkGfm from 'remark-gfm'
 import type { ReactNode } from 'react'
 import AiReportCard from './AiReportCard'
 import type { AiMessage, AiReportBlock } from '../../api/ai'
+import type { AiReportFileFmt } from '../../lib/report/reportDownload'
 
 /*
  * 말풍선 한 개.
@@ -27,7 +28,7 @@ import type { AiMessage, AiReportBlock } from '../../api/ai'
  *    `AiReportCard` 를 끼운다. 🔴 보고서 HTML 은 마크다운 파이프라인을 타지 않는다(`rehype-sanitize` 그대로).
  *    🔴 분할은 **assistant 만** 한다 — user 본문은 서버가 추출하지 않으므로, 사용자가 자리표시를 직접 쳐도
  *    그대로 보여야 한다. 자리표시가 있는데 `reports[n]` 이 없으면(구 응답) 그 자리표시는 숨긴다.
- *    🔴 새 prop 넷(`sessionId`·`msgId`·`onPreview`·`onReportSaved`)은 **모두 선택**이다 — 인사말 호출부
+ *    🔴 보고서 prop(`sessionId`·`msgId`·`onPreview`·`onDownload`·`onReportSaved`)은 **모두 선택**이다 — 인사말 호출부
  *    (`ConversationView`)는 `message` 만 넘긴다.
  *
  * ⚠️ 마크다운은 **단일 개행을 줄바꿈으로 치지 않는다.** 실측상 답변이 문단 구분에
@@ -87,17 +88,20 @@ export default function MessageBubble({
   sessionId,
   msgId,
   onPreview,
+  onDownload,
   onReportSaved,
   pendingExpired,
   onReloadPending,
 }: {
   message: AiMessage
-  /** 현재 대화 세션 ID — 보고서 저장 대상. 없으면 카드가 `보고서로 저장` 을 잠근다. */
+  /** 현재 대화 세션 ID — 보고서 저장 대상. 없으면 카드가 파일만 내려받는다. */
   sessionId?: string | null
-  /** 이 메시지의 ID. 없으면 카드가 `보고서로 저장` 을 잠근다. */
+  /** 이 메시지의 ID. 없으면 카드가 파일만 내려받는다. */
   msgId?: string | null
   /** 보고서 미리보기 열기(페이지의 `useReportPreview().openHtml`). 전달만 한다. */
   onPreview?: (title: string, html: string) => void
+  /** 보고서 파일 내려받기(페이지의 `exportAiReport`). 전달만 한다. */
+  onDownload?: (fileFmt: AiReportFileFmt, title: string, html: string) => Promise<void>
   /** 보고서 저장 성공 알림(`최근 리포트` 재조회). 전달만 한다. */
   onReportSaved?: () => void
   /** 페이지의 자동 재조회 3분이 끝났는데도 `PENDING` 이 남았다. 전달만 한다. */
@@ -137,6 +141,7 @@ export default function MessageBubble({
           sessionId={sessionId}
           msgId={msgId}
           onPreview={onPreview}
+          onDownload={onDownload}
           onReportSaved={onReportSaved}
           pendingExpired={pendingExpired}
           onReloadPending={onReloadPending}

@@ -8,10 +8,10 @@ import com.fasterxml.jackson.databind.JsonNode;
  * <pre>
  * pklt_nm     '947 남측'          주차장명   — 🔴 매칭 2단 수단(1단은 주소다)
  * pklt_addr   '노형동 947'        주차장주소 — 🔴 매칭 1단 키
- * msmt_ym     '2025-06'          집계연월   — 하이픈 포함 7자. tot_ym(CHAR(6)) 으로 넣기 전에 제거한다
- * use_cnt     3615               이용건수   → prk_cntom(주차대수)
- * pklt_cpcty  42                 주차면수   — 적재하지 않는다(tb_pblpklt 에 이미 있다). 경고용 대조만
- * use_rate    2.869047619047619  일평균회전 → day_avg_trnvr_rt
+ * msmt_ym     null               원천 집계연월 — 원문 보존 및 원천 조회에 사용
+ * use_cnt     14                 일평균 이용 건수
+ * pklt_cpcty  94                 주차면수
+ * use_rate    14.89              원천 이용률(%)
  * </pre>
  *
  * <p>🔴 <b>원천에 주차장 키가 없다</b> — `pklt_id`·`origin_pk` 둘 다 없어서 이름·주소 문자열로 우리 행을
@@ -24,9 +24,9 @@ import com.fasterxml.jackson.databind.JsonNode;
  * @param pkltNm    주차장명 (원문)
  * @param pkltAddr  주차장주소 (원문)
  * @param msmtYm    집계연월 원문({@code yyyy-MM})
- * @param useCnt    이용건수
- * @param pkltCpcty 주차면수 (원천 값 — 대조용)
- * @param useRate   일평균 회전수
+ * @param useCnt    원천 이용 건수
+ * @param pkltCpcty 원천 주차면수
+ * @param useRate   원천 이용률
  */
 public record PkltUtztnOriginRow(
         String pkltNm,
@@ -51,22 +51,14 @@ public record PkltUtztnOriginRow(
                 requireDecimal(node, "use_rate"), node.toString());
     }
 
-    /**
-     * {@code '2025-06'} → {@code '202506'} — {@code parking.tb_pklt_utztn_pttn.tot_ym} 은 {@code CHAR(6)} 이다.
-     *
-     * <p>🔴 원문(7자)을 그대로 넣으면 <b>잘리지 않고 22001 에러</b>다(짧으면 공백 패딩된다).
-     * 그래서 형식 보증은 타입이 아니라 이 검증이 진다 — {@code ^[0-9]{6}$} 가 아니면 <b>FAILED</b> 로 끊는다
-     * (행 단위 스킵이 아니다 — 원천 포맷이 바뀐 것이라 전량에 걸린다).
-     */
+    /** 원천 조회에 쓰는 연월 형식을 검증하고 하이픈을 제거한다. */
     public String totYm() {
         // 🔴 압축 결과가 아니라 **원문 형식**을 먼저 본다 — '2025-6-1' 은 압축하면 '202561' 로
         //    6자리를 통과해 버린다(조용히 엉뚱한 연월이 된다).
         if (msmtYm == null || msmtYm.isBlank()) return null;
         if (!msmtYm.matches("^[0-9]{4}-[0-9]{2}$")) {
             throw new IllegalStateException(
-                    "원천 msmt_ym 이 yyyy-MM 형식이 아닙니다: '" + msmtYm
-                            + "' (tot_ym 은 CHAR(6) 이라 원문을 그대로 넣으면 잘리지 않고 22001 에러다 — "
-                            + "원천 포맷이 바뀐 것이므로 전량에 걸린다)");
+                    "원천 msmt_ym 이 yyyy-MM 형식이 아닙니다: '" + msmtYm + "'");
         }
         return msmtYm.replace("-", "");
     }

@@ -7,7 +7,7 @@ export default defineConfig({
   server: {
     port: 5173,
     // 백엔드(eGovFrame) API 프록시. /api 요청을 로컬 백엔드로 전달한다.
-    // local.sh 로 띄우는 로컬 백엔드는 8180 포트다.
+    // 로컬 백엔드(local 프로파일)는 8180 포트다.
     proxy: {
       '/api': {
         target: 'http://localhost:8180',

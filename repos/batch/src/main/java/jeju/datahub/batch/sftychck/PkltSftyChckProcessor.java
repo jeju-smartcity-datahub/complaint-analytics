@@ -17,7 +17,7 @@ import jeju.datahub.batch.sftychck.PkltSftyChckCodeMapper.Result;
 import jeju.datahub.batch.sftychck.PkltSftyChckPkltIdResolver.Match;
 import jeju.datahub.batch.sftychck.api.PkltSftyChckOriginRow;
 
-/** 원천 날짜·유형 결측을 유지하고 주소로 주차장을 해석한다. 같은 날짜의 다른 원천 행도 관측으로 전달한다. */
+/** 주차장을 해석하고 원천 JSON 및 점검 결과를 전달한다. 적재 일자·유형은 Writer가 설정한다. */
 @Component
 public class PkltSftyChckProcessor implements ItemProcessor<PkltSftyChckOriginRow, PkltSftyChckRow> {
 
@@ -60,16 +60,6 @@ public class PkltSftyChckProcessor implements ItemProcessor<PkltSftyChckOriginRo
         }
         long pkltId = match.pkltId();
 
-        // 원천에 날짜/유형이 없으면 관측 이력에 NULL 로 보존한다. 수집일을 점검일로 대체하지 않는다.
-        if (ymd != null && !ymd.isBlank() && chckDate == null) {
-            throw skip(PkltSftyChckSkippableException.YMD_INVALID, row, trgtDe, "잘못된 원천 점검일");
-        }
-        String typeCode = null;
-        if (row.sftyChckTypeCd() != null && !row.sftyChckTypeCd().isBlank()) {
-            Result type = PkltSftyChckCodeMapper.mapType(row.sftyChckTypeCd());
-            if (!type.mapped()) throw skip(type.failRsn(), row, trgtDe, "미지원 원천 점검유형");
-            typeCode = type.code();
-        }
         Result result = PkltSftyChckCodeMapper.mapRslt(row.sftyChckRsltCd());
         if (!result.mapped()) throw skip(result.failRsn(), row, trgtDe, "미지원 원천 점검결과");
         String periodCode = null;
@@ -79,8 +69,7 @@ public class PkltSftyChckProcessor implements ItemProcessor<PkltSftyChckOriginRo
             periodCode = period.code();
         }
         // 동일 날짜의 서로 다른 원천 행도 각각의 관측이다. 실행 내 재시도는 Writer 의 원문 해시로 막는다.
-        return new PkltSftyChckRow(pkltId, chckDate == null ? null : ymd,
-                periodCode, typeCode, result.code(), truncateRmrk(row.rmrkCn()), row.srcJson());
+        return new PkltSftyChckRow(pkltId, periodCode, result.code(), truncateRmrk(row.rmrkCn()), row.srcJson());
     }
 
     /** 8자리 숫자 + 실존 날짜면 그 날, 아니면 {@code null}. */
@@ -91,8 +80,7 @@ public class PkltSftyChckProcessor implements ItemProcessor<PkltSftyChckOriginRo
         try {
             return LocalDate.parse(ymd, YMD);
         } catch (DateTimeParseException e) {
-            // 4.2 — 삼키는 사유를 남긴다 — 비실존 날짜(20260230 등)는 null → 호출부가 사유와 함께 스킵한다.
-            log.debug("점검일자 파싱 실패 — 비실존 날짜 ymd={}", ymd);
+            log.debug("원천 점검일자 파싱 실패 — 비실존 날짜 ymd={}", ymd);
             return null;
         }
     }

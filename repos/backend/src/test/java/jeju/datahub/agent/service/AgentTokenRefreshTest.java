@@ -437,4 +437,65 @@ class AgentTokenRefreshTest {
         assertThat(refreshCount).hasValue(0);
         assertThat(callCount).hasValue(2);
     }
+
+    // ------------------------------------------------------------------ refresh 보존
+
+    @Test
+    @DisplayName("교환만 실패(RefreshRetainedException) → access 만 비우고 refresh 는 새 값으로 보존 · 503")
+    void exchangeFailureKeepsRefresh() {
+        MockHttpSession session = sessionWith(Instant.now().minusSeconds(1));
+        store.tokenRefresher = (s, refresh) -> {
+            throw new TokenRefresher.RefreshRetainedException(ROTATED_REFRESH, new IllegalStateException("exchange"));
+        };
+
+        Throwable thrown = catchThrowable(() -> store.withToken(session, token -> token));
+
+        assertThat(((AgentApiException) thrown).getCode()).isEqualTo(Code.AGENT_TOKEN_UNAVAILABLE);
+        assertThat(session.getAttribute(AgentTokenStore.ATTR_ACCESS)).isNull();
+        assertThat(session.getAttribute(AgentTokenStore.ATTR_EXPIRES)).isNull();
+        // 🔴 회전된 새 값이어야 한다 — 옛 값이면 다음 갱신이 Refresh token revoked 다.
+        assertThat(session.getAttribute(AgentTokenStore.ATTR_REFRESH)).isEqualTo(ROTATED_REFRESH);
+    }
+
+    @Test
+    @DisplayName("교환 실패 뒤 다음 요청 — refresh 만 남은 세션이 재로그인 없이 다시 갱신해 성공한다")
+    void nextRequestRecoversFromRefreshOnly() {
+        MockHttpSession session = sessionWith(Instant.now().minusSeconds(1));
+        AtomicInteger refreshCount = new AtomicInteger();
+        store.tokenRefresher = (s, refresh) -> {
+            if (refreshCount.incrementAndGet() == 1) {
+                throw new TokenRefresher.RefreshRetainedException(OLD_REFRESH, new IllegalStateException("exchange"));
+            }
+            assertThat(refresh).isEqualTo(OLD_REFRESH);
+            return renewed(null);
+        };
+
+        catchThrowable(() -> store.withToken(session, token -> token));
+        String used = store.withToken(session, token -> token);
+
+        assertThat(used).isEqualTo(NEW_ACCESS);
+        assertThat(refreshCount).hasValue(2);
+    }
+
+    @Test
+    @DisplayName("saveRefreshOnly(로그인 때 교환 실패) → 첫 AI 요청이 갱신부터 한다")
+    void refreshOnlySessionRefreshesFirst() {
+        MockHttpSession session = new MockHttpSession();
+        store.saveRefreshOnly(session, OLD_REFRESH);
+        store.tokenRefresher = (s, refresh) -> renewed(null);
+
+        String used = store.withToken(session, token -> token);
+        assertThat(used).isEqualTo(NEW_ACCESS);
+    }
+
+    @Test
+    @DisplayName("refresh 만 있고 갱신 수단이 없으면(mock) 종전처럼 503")
+    void refreshOnlyWithoutRefresherYields503() {
+        MockHttpSession session = new MockHttpSession();
+        store.saveRefreshOnly(session, OLD_REFRESH);
+
+        Throwable thrown = catchThrowable(() -> store.withToken(session, token -> token));
+
+        assertThat(((AgentApiException) thrown).getCode()).isEqualTo(Code.AGENT_TOKEN_UNAVAILABLE);
+    }
 }

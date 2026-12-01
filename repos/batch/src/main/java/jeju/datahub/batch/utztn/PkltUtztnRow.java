@@ -1,17 +1,11 @@
 package jeju.datahub.batch.utztn;
 
-import java.math.BigDecimal;
-
 /**
- * 적재 직전 한 행 — Processor 출력이자 Writer 입력이다.
+ * 주차장 매칭을 마친 일평균 이용 관측.
  *
- * @param pkltId        해석된 우리 주차장 ID (🔴 원천 값이 아니다 — {@link PkltUtztnPkltIdResolver} 가 해석했다)
- * @param totYm         집계연월 {@code yyyyMM} (CHAR(6))
- * @param prkCntom      주차대수 (원천 {@code use_cnt})
- * @param dayAvgTrnvrRt 일평균회전율 (원천 {@code use_rate})
+ * @param pkltId      내부 주차장 ID
+ * @param dailyUseCnt 원천 {@code use_cnt}를 일평균으로 해석한 이용 건수
+ * @param pkltCpcty   원천 주차면수
+ * @param srcJson     원천 응답 JSON
  */
-public record PkltUtztnRow(long pkltId, String totYm, int prkCntom, BigDecimal dayAvgTrnvrRt, String srcJson) {
-    public PkltUtztnRow(long id, String month, int count, BigDecimal rate) {
-        this(id, month, count, rate, null);
-    }
-}
+public record PkltUtztnRow(long pkltId, int dailyUseCnt, int pkltCpcty, String srcJson) {}

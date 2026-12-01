@@ -337,7 +337,7 @@ public class LifezoneReportServiceImpl extends EgovAbstractServiceImpl implement
      *
      * <p>🔴 <b>{@code cells} 는 6칸만 담는다</b>({@code gridCd}·{@code anlsVl}·{@code ctrLat}·
      * {@code ctrLot}·{@code ring}·{@code emdNm}). {@code grade} 는 저장된 경계로 재판정하고
-     * {@code cntrPoiNm} 은 {@code {읍면동명} 격자 {코드}} 로 재조립하므로, 전량(최대 2,015칸)에
+     * {@code cntrPoiNm} 은 {@code {읍면동명}} 로 재조립하므로, 전량(최대 2,015칸)에
      * 두 칸을 더 실을 이유가 없다(관례).
      *
      * <p>반대로 <b>{@code ranking} 은 VO 를 통째로</b> 싣는다 — 순위 행(심각·경고·주의)뿐이라 셀 전량보다 작고,

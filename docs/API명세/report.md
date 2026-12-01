@@ -3,7 +3,7 @@
 ## 1. GET /api/reports
 
 ### API 개요
-생성구분(`AUTO`·`MANUAL`·`AI`)별 보고서 목록을 페이징 조회한다. 정렬은 생성일시 내림차순, 같으면 보고서 ID 내림차순이다.
+생성구분(`AUTO`·`MANUAL`·`AI`)별 보고서 목록을 페이징 조회한다. `MANUAL`·`AI` 는 함께 조회할 수 있다. 정렬은 생성일시 내림차순, 같으면 보고서 ID 내림차순이다.
 
 로그인 세션이 필요하다. `MANUAL`·`AI` 는 본인이 만든 보고서만, `AUTO` 는 배포 부서가 요청자 부서와 같거나 `ALL` 이거나 요청자 권한에 보고서 관리 메뉴(`M0402`)가 있을 때만 조회된다.
 
@@ -11,7 +11,7 @@
 | 위치 | 이름 | 타입 | 필수 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- | --- |
 | cookie | `JSESSIONID` | String | 필수 | 없음 | 로그인 세션 |
-| query | `crtType` | String | 필수 | 없음 | 생성구분. `AUTO` \| `MANUAL` \| `AI` |
+| query | `crtType` | String | 필수 | 없음 | 생성구분. `AUTO` \| `MANUAL` \| `AI`. 쉼표로 여러 값을 줄 수 있다(예: `MANUAL,AI`). `AUTO` 는 단독으로만 쓴다 |
 | query | `page` | int | 선택 | `0` | 0부터 시작하는 페이지 번호. 0 이상 |
 | query | `size` | int | 선택 | `10` | 페이지 크기. 1~100 |
 | query | `keyword` | String | 선택 | 없음 | 보고서명 부분 일치(대소문자 구분). 앞뒤 공백 제거 후 최대 100자, 빈 값은 미적용 |
@@ -94,7 +94,7 @@ curl "http://localhost:8180/api/reports?crtType=MANUAL&page=0&size=10&keyword=%E
 ### 예외
 | 상태 | 본문 | 발생 조건 |
 | --- | --- | --- |
-| 400 | Spring Boot 기본 오류 JSON(`timestamp`, `status`, `error`, `path`) | `crtType` 누락·허용값 외, `page` 음수, `size` 범위 밖, 숫자·날짜 형식 오류, `keyword` 100자 초과, 사용할 수 없는 `anlsTypeCd`, `fromYmd` 가 `toYmd` 보다 늦음 |
+| 400 | Spring Boot 기본 오류 JSON(`timestamp`, `status`, `error`, `path`) | `crtType` 누락·허용값 외, `crtType` 에 `AUTO` 와 다른 값을 함께 지정, `page` 음수, `size` 범위 밖, 숫자·날짜 형식 오류, `keyword` 100자 초과, 사용할 수 없는 `anlsTypeCd`, `fromYmd` 가 `toYmd` 보다 늦음 |
 | 401 | 없음 | 세션 없음 |
 | 401 | Spring Boot 기본 오류 JSON | 세션 사용자가 `TB_USER` 에 없거나 사용 중지됨 |
 
@@ -400,7 +400,7 @@ curl http://localhost:8180/api/reports/1001/complaint \
 | `emdCompare[].topTypeRatio` | double | 최다 유형 비율(0.0~1.0) |
 | `emdCompare[].deltaPctInferred` | boolean | 직전 건수가 0이라 분모를 1로 치환했으면 true |
 | `emdCompare[].prevCnt` | Long \| null | 직전 기간 민원 건수 |
-| `negEmdCompare[].rank` | int | 순위(부정 비율 내림차순, 같으면 읍면동 코드 오름차순) |
+| `negEmdCompare[].rank` | int | 순위(부정 비율 내림차순, 같으면 부정 건수 내림차순, 그다음 읍면동 코드 오름차순) |
 | `negEmdCompare[].emdCd` | String | 읍면동 코드 |
 | `negEmdCompare[].emdNm` | String | 읍면동명 |
 | `negEmdCompare[].negativeCount` | long | 부정 민원 건수 |

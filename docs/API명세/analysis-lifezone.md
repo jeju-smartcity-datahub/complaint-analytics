@@ -94,7 +94,7 @@ curl -G 'http://localhost:8180/api/analysis/lifezone' \
       "ctrLot": 126.5,
       "ring": [[33.498, 126.498], [33.498, 126.502], [33.502, 126.502], [33.502, 126.498]],
       "emdNm": "가상동",
-      "cntrPoiNm": "가상동 격자 가나1234"
+      "cntrPoiNm": "가상동"
     }
   ],
   "ranking": [
@@ -143,8 +143,8 @@ curl -G 'http://localhost:8180/api/analysis/lifezone' \
 | `cells[].grade` | String | N | 등급코드 |
 | `cells[].ctrLat`, `cells[].ctrLot` | Number | N | 격자 중심 위도, 경도(EPSG:4326) |
 | `cells[].ring` | Array | N | 꼭짓점 `[[위도, 경도], …]`. 닫는 점 제외. 파싱에 실패하면 빈 배열 |
-| `cells[].emdNm` | String | Y | 격자 중심이 속한 읍면동명 |
-| `cells[].cntrPoiNm` | String | N | 구역명 캐시 이름. 없으면 `{읍면동명} 격자 {격자코드}`, 읍면동이 없으면 `격자 {격자코드}` |
+| `cells[].emdNm` | String | Y | 격자 중심이 속한 읍면동명. 어느 읍면동에도 속하지 않으면 가장 가까운 읍면동명 |
+| `cells[].cntrPoiNm` | String | N | 구역명 캐시 이름. 없으면 `{읍면동명}`, 읍면동이 없으면 `격자 {격자코드}` |
 | `ranking[]` | Array | N | 심각, 경고, 주의 격자. `cells` 순서를 따르며 `limit`까지 |
 | `ranking[].rnk` | int | N | 1부터 시작하는 순번 |
 | `ranking[].gridCd` | String | N | 격자코드 |
@@ -417,7 +417,7 @@ curl -G 'http://localhost:8180/api/analysis/lifezone/congestion' \
       "ctrLot": 126.5,
       "ring": [[33.498, 126.498], [33.498, 126.502], [33.502, 126.502], [33.502, 126.498]],
       "emdNm": "가상동",
-      "cntrPoiNm": "가상동 격자 500m_1800_3000",
+      "cntrPoiNm": "가상동",
       "pkltCpctySum": 120,
       "pkltCnt": 3,
       "crdnCnt": 42,
@@ -475,7 +475,7 @@ curl -G 'http://localhost:8180/api/analysis/lifezone/congestion' \
 | `cells[].ctrLat`, `cells[].ctrLot` | Number | N | 격자 중심 좌표(EPSG:4326) |
 | `cells[].ring` | Array | N | 꼭짓점 `[[위도, 경도], …]`. 닫는 점 제외. 파싱에 실패하면 빈 배열 |
 | `cells[].emdNm` | String | Y | 공영주차장 기준 최빈 읍면동명 |
-| `cells[].cntrPoiNm` | String | N | 구역명 캐시 이름. 없으면 `{읍면동명} 격자 {격자코드}`, 읍면동이 없으면 `격자 {격자코드}` |
+| `cells[].cntrPoiNm` | String | N | 구역명 캐시 이름. 없으면 `{읍면동명}`, 읍면동이 없으면 `격자 {격자코드}` |
 | `cells[].pkltCpctySum`, `cells[].pkltCnt` | int | N | 공영주차면 수, 공영주차장 수 |
 | `cells[].crdnCnt` | int | N | 전 수단 단속 건수 |
 | `cells[].cvlcptCnt` | int | N | 같은 기간의 민원 건수 |
@@ -723,7 +723,7 @@ curl 'http://localhost:8180/api/reports/100/lifezone' \
 | `severeCnt`, `warnCnt`, `cautionCnt`, `normalCnt`, `lowCnt`, `totGridCnt` | int | N | 생성 시 저장한 값 |
 | `ranking[]` | Array | N | 저장된 순서와 등급 그대로 |
 | `cells[].grade` | String | N | 저장된 `gradeCriteria[].minVl`로 다시 판정한 등급 |
-| `cells[].cntrPoiNm` | String | N | 조회 시점의 구역명 캐시 이름. 없으면 `{읍면동명} 격자 {격자코드}` |
+| `cells[].cntrPoiNm` | String | N | 조회 시점의 구역명 캐시 이름. 없으면 `{읍면동명}`, 읍면동이 없으면 `격자 {격자코드}` |
 | 그 밖의 필드 | - | - | 5번 API 응답과 같다 |
 
 ### 예외
@@ -1071,7 +1071,7 @@ curl 'http://localhost:8180/api/reports/102/lifezone/congestion' \
 
 ### API 개요
 
-배치(`zoneNmPrefillJob`) 전용 내부 API다. 지정한 격자크기에서 민원(유형 `99` 제외) 또는 공영주차장 좌표가 있는 격자 중 구역명 캐시가 없는 격자를 좌표가 많은 순으로 최대 `limit`개 골라 VWorld로 조회하고 `TB_ZONE_NM_CACHE`에 저장한다.
+배치(`zoneNmPrefillJob`) 전용 내부 API다. 지정한 격자크기의 모든 격자(민원(유형 `99` 제외)·공영주차장 좌표가 있는 격자 포함) 중 구역명 캐시가 없는 격자를 좌표가 많은 순으로(좌표가 없는 격자는 마지막) 최대 `limit`개 골라 VWorld로 조회하고 `TB_ZONE_NM_CACHE`에 저장한다.
 
 세션과 CSRF 토큰은 필요 없다. `app.internal-api.enabled=true`(공통 기본값, dev, prod)이면 `X-API-Key` 헤더가 `INTERNAL_API_KEY`와 일치해야 하고, `false`(local 프로파일)이면 키를 검사하지 않는다. 구역명은 건별로 커밋되며, 일시 실패가 기본 3건 연속되면 해당 호출의 외부 조회를 중단한다.
 

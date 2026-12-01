@@ -16,6 +16,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
+import jeju.datahub.lifezone.service.impl.ZoneNmPrefillMapper;
+
 /**
  * 구역명 캐시 미리 채우기 내부 API 통합 테스트. ({@code POST /api/internal/zone-names/prefill})
  *
@@ -50,6 +52,9 @@ class ZoneNmPrefillIntegrationTest {
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    private ZoneNmPrefillMapper prefillMapper;
 
     /** VWorld 키 — 비었으면 외부 조회가 전부 일시 실패다(캐시에 굳히지 않는다). */
     @Value("${analysis.zone-name.vworld.api-key:}")
@@ -97,6 +102,24 @@ class ZoneNmPrefillIntegrationTest {
             // 키 있음 — 실호출 1건이 실 캐시 행을 만들 수 있다(실데이터 · 지우지 않는다)
             assertThat(after - before).as("키 있음 — 캐시 증가는 1 이하").isBetween(0L, 1L);
         }
+    }
+
+    @Test
+    @DisplayName("대상 = tb_grid 전 격자(점 없는 셀 포함) · 외부 호출 없음(매퍼 직접)")
+    void targetsCoverEveryGridCell() {
+        // tb_grid 는 시군구 경계 격자가 시군구마다 한 행이라 셀 위치로 접어 센다(매퍼와 같은 floor 식)
+        Integer gridCells = jdbcTemplate.queryForObject(
+                "SELECT count(DISTINCT (floor(ST_X(c5) / ?::float8), floor(ST_Y(c5) / ?::float8)))::int"
+                        + "  FROM (SELECT ST_Transform(ST_SetSRID(ST_MakePoint(ctr_lot::float8, ctr_lat::float8), 4326), 5179) AS c5"
+                        + "          FROM parking.tb_grid WHERE grid_sz = ?) g",
+                Integer.class, GRID_SZ, GRID_SZ, GRID_SZ);
+        assertThat(gridCells).as("tb_grid %dm 격자가 적재돼 있어야 한다", GRID_SZ).isPositive();
+
+        int targetCnt = prefillMapper.countTargets(GRID_SZ);
+        int remainingCnt = prefillMapper.countRemaining(GRID_SZ);
+        // 점이 격자 표 밖에 떨어지는 가장자리 셀이 더해질 수 있어 '이상' 이다
+        assertThat(targetCnt).as("대상 ≥ tb_grid 셀 수").isGreaterThanOrEqualTo(gridCells);
+        assertThat(remainingCnt).isBetween(0, targetCnt);
     }
 
     private ResponseEntity<String> post(String query) {

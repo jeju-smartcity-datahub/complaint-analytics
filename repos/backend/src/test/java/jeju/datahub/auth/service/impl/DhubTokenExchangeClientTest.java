@@ -16,7 +16,10 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 import java.net.SocketTimeoutException;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Base64;
 
 import org.junit.jupiter.api.DisplayName;
@@ -34,6 +37,8 @@ import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.RestClient;
 
+import jeju.datahub.agent.service.RetryPolicy;
+import jeju.datahub.agent.service.Sleeper;
 import jeju.datahub.auth.service.AuthProperties;
 
 /**
@@ -55,7 +60,7 @@ class DhubTokenExchangeClientTest {
     private static final String ISSUER = "https://manager.example.test:10443";
     private static final String TOKEN_URL = ISSUER + "/token";
 
-    private static final String CLIENT_ID = "oidc-test-innopam";
+    private static final String CLIENT_ID = "test-client-id";
     /** 🔴 특수문자를 넣는다 — Basic 헤더가 RFC 6749 2.3.1 대로 urlencode 후 base64 되는지 본다. */
     private static final String CLIENT_SECRET = "s3cr:et/+=&";
 
@@ -66,9 +71,14 @@ class DhubTokenExchangeClientTest {
     private record Fixture(DhubTokenExchangeClient client, MockRestServiceServer server) {}
 
     private static Fixture fixture() {
+        return fixture(false);
+    }
+
+    private static Fixture fixture(boolean diag) {
         RestClient.Builder builder = RestClient.builder();
         MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
         AuthProperties props = new AuthProperties();     // registrationId=dhub2
+        props.setDiagLogEnabled(diag);
         ClientRegistration reg = registration();
         ClientRegistrationRepository repo = id -> reg.getRegistrationId().equals(id) ? reg : null;
         return new Fixture(new DhubTokenExchangeClient(builder, repo, props), server);
@@ -215,6 +225,139 @@ class DhubTokenExchangeClientTest {
         assertThat(serverError).isNotNull();
         assertThat(timeout.getMessage()).doesNotContain(LOGIN_ACCESS);
         assertThat(serverError.getMessage()).doesNotContain(LOGIN_REFRESH);
+        f.server().verify();
+    }
+
+    @Test
+    @DisplayName("진단 로그 ON — 인터셉터가 본문을 읽어도 응답 파싱·4xx 변환이 그대로다")
+    void diagInterceptorKeepsParsing() {
+        Fixture f = fixture(true);
+        f.server().expect(requestTo(TOKEN_URL))
+                .andRespond(withSuccess(exchangeBody(), MediaType.APPLICATION_JSON));
+        f.server().expect(requestTo(TOKEN_URL))
+                .andRespond(withStatus(HttpStatus.BAD_REQUEST).contentType(MediaType.APPLICATION_JSON)
+                        .body("{\"error\":\"invalid_grant\"}"));
+
+        OAuth2AccessTokenResponse res = f.client().exchange(LOGIN_ACCESS, DhubTokenExchangeClient.AUDIENCE_AGENT);
+        DhubTokenExchangeException ex = catchThrowableOfType(DhubTokenExchangeException.class,
+                () -> f.client().exchange(LOGIN_ACCESS, DhubTokenExchangeClient.AUDIENCE_AGENT));
+
+        assertThat(res.getAccessToken().getTokenValue()).isEqualTo(AGENT_ACCESS);
+        assertThat(ex.getMessage()).contains("invalid_grant");
+        f.server().verify();
+    }
+
+    // ------------------------------------------------------------------ 재시도
+
+    /** 실제로 자지 않고 대기 요청만 기록한다. */
+    private static final class RecordingSleeper implements Sleeper {
+        final List<Duration> calls = new ArrayList<>();
+        boolean interrupt;
+
+        @Override
+        public boolean sleep(Duration d) {
+            calls.add(d);
+            return !interrupt;
+        }
+    }
+
+    private static Fixture retrying(RecordingSleeper sleeper) {
+        Fixture f = fixture();
+        f.client().retry(RetryPolicy.of(2, 2000), sleeper);
+        return f;
+    }
+
+    @Test
+    @DisplayName("R1. 교환 2회 실패(400·타임아웃) → 3회째 성공 — 2초 대기 2번")
+    void exchangeRetriesUntilSuccess() {
+        RecordingSleeper sleeper = new RecordingSleeper();
+        Fixture f = retrying(sleeper);
+        f.server().expect(requestTo(TOKEN_URL)).andRespond(withStatus(HttpStatus.BAD_REQUEST)
+                .contentType(MediaType.APPLICATION_JSON).body("{\"error\":\"invalid_grant\"}"));
+        f.server().expect(requestTo(TOKEN_URL)).andRespond(withException(new SocketTimeoutException("read timed out")));
+        f.server().expect(requestTo(TOKEN_URL)).andRespond(withSuccess(exchangeBody(), MediaType.APPLICATION_JSON));
+
+        OAuth2AccessTokenResponse res = f.client().exchange(LOGIN_ACCESS, DhubTokenExchangeClient.AUDIENCE_AGENT);
+
+        assertThat(res.getAccessToken().getTokenValue()).isEqualTo(AGENT_ACCESS);
+        assertThat(sleeper.calls).containsExactly(Duration.ofMillis(2000), Duration.ofMillis(2000));
+        f.server().verify();
+    }
+
+    @Test
+    @DisplayName("R2. 3회 모두 실패 → 마지막 error 코드로 DhubTokenExchangeException · 호출 3회")
+    void exchangeGivesUpAfterRetries() {
+        RecordingSleeper sleeper = new RecordingSleeper();
+        Fixture f = retrying(sleeper);
+        for (int i = 0; i < 3; i++) {
+            f.server().expect(requestTo(TOKEN_URL)).andRespond(withServerError());
+        }
+
+        DhubTokenExchangeException ex = catchThrowableOfType(DhubTokenExchangeException.class,
+                () -> f.client().exchange(LOGIN_ACCESS, DhubTokenExchangeClient.AUDIENCE_AGENT));
+
+        assertThat(ex).isNotNull();
+        assertThat(sleeper.calls).hasSize(2);
+        f.server().verify();   // 정확히 3번 — 4번째가 오면 목이 실패한다
+    }
+
+    @Test
+    @DisplayName("R3. 빈 subject → 호출 0회 · 대기 0회(몇 번 해도 같다)")
+    void blankSubjectNotRetried() {
+        RecordingSleeper sleeper = new RecordingSleeper();
+        Fixture f = retrying(sleeper);
+
+        DhubTokenExchangeException ex = catchThrowableOfType(DhubTokenExchangeException.class,
+                () -> f.client().exchange(" ", DhubTokenExchangeClient.AUDIENCE_AGENT));
+
+        assertThat(ex.getErrorCode()).isEqualTo(DhubTokenExchangeClient.ERROR_INVALID_REQUEST);
+        assertThat(sleeper.calls).isEmpty();
+        f.server().verify();
+    }
+
+    @Test
+    @DisplayName("R4. exchangeOnce(로그인 콜백) — 재시도 정책이 있어도 1회만")
+    void exchangeOnceDoesNotRetry() {
+        RecordingSleeper sleeper = new RecordingSleeper();
+        Fixture f = retrying(sleeper);
+        f.server().expect(requestTo(TOKEN_URL)).andRespond(withServerError());
+
+        DhubTokenExchangeException ex = catchThrowableOfType(DhubTokenExchangeException.class,
+                () -> f.client().exchangeOnce(LOGIN_ACCESS, DhubTokenExchangeClient.AUDIENCE_MANAGER));
+
+        assertThat(ex).isNotNull();
+        assertThat(sleeper.calls).isEmpty();
+        f.server().verify();
+    }
+
+    @Test
+    @DisplayName("R5. refreshLogin 은 재시도하지 않는다(회전형 refresh 재사용 금지)")
+    void refreshLoginNotRetried() {
+        RecordingSleeper sleeper = new RecordingSleeper();
+        Fixture f = retrying(sleeper);
+        f.server().expect(requestTo(TOKEN_URL)).andRespond(withServerError());
+
+        DhubTokenExchangeException ex = catchThrowableOfType(DhubTokenExchangeException.class,
+                () -> f.client().refreshLogin(LOGIN_REFRESH));
+
+        assertThat(ex).isNotNull();
+        assertThat(sleeper.calls).isEmpty();
+        f.server().verify();
+    }
+
+    @Test
+    @DisplayName("R6. 대기 중 인터럽트 → 재시도 중단 · 호출 1회")
+    void interruptStopsRetry() {
+        RecordingSleeper sleeper = new RecordingSleeper();
+        sleeper.interrupt = true;
+        Fixture f = retrying(sleeper);
+        f.server().expect(requestTo(TOKEN_URL)).andRespond(withServerError());
+
+        DhubTokenExchangeException ex = catchThrowableOfType(DhubTokenExchangeException.class,
+                () -> f.client().exchange(LOGIN_ACCESS, DhubTokenExchangeClient.AUDIENCE_AGENT));
+
+        assertThat(ex).isNotNull();
+        assertThat(sleeper.calls).hasSize(1);
         f.server().verify();
     }
 }

@@ -2,7 +2,7 @@
 # 공통 설정 (모든 프로파일 공유)
 #
 # 실행 프로파일은 spring.profiles.active 로 선택한다 (기본값 local).
-#   - local : 로컬 개발 (Docker PostgreSQL, deploy/local)   → application-local.yml
+#   - local : 로컬 개발 (Docker PostgreSQL)                 → application-local.yml
 #   - dev   : 개발 서버                                       → application-dev.yml
 #   - prod  : 운영 서버                                       → application-prod.yml
 #
@@ -43,7 +43,7 @@ batch:
   # 실행별 텍스트 로그 파일({log-dir}/batch-jobs/{jobNm}/{jobExecutionId}.log) 조회·정리.
   # 🔴 log-dir 는 log4j2-spring.xml 의 LOG_PATH(${sys:LOG_DIR:-${env:LOG_DIR:-logs}})와 같은 LOG_DIR · 같은 기본값
   #    logs 를 읽는다 — 갈리면 파일이 있어도 조회 API 가 404 다(기동 로그 "[job-log] path-check" 1줄로 확인).
-  #    로컬 bootRun 의 작업 디렉터리는 repos/jeju-datahub-batch 라 기본 경로는 repos/jeju-datahub-batch/logs/ 다.
+  #    로컬 bootRun 의 작업 디렉터리는 repos/batch 라 기본 경로는 repos/batch/logs/ 다.
   ops:
     log-dir: ${LOG_DIR:logs}
     log-retention-days: 90                # D7 확정 — 파일 mtime 기준. 1 미만이면 정리하지 않는다

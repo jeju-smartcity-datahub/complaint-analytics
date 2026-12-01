@@ -189,7 +189,7 @@ public class VworldPlaceSearchClient implements GeocodingClient {
         if (apiKey.isEmpty()) {
             throw new IllegalStateException(
                     "VWorld API 키가 없습니다. 환경변수 VWORLD_API_KEY 를 주입하세요 "
-                            + "(루트 .env → local.sh 가 export). 프로퍼티: geocode.vworld.api-key");
+                            + "(루트 .env 또는 환경변수로 주입). 프로퍼티: geocode.vworld.api-key");
         }
     }
 

@@ -9,8 +9,7 @@ import jeju.datahub.batch.utztn.api.PkltUtztnOriginRow;
 /**
  * 원천 행 → 적재 행.
  *
- * <p>하는 일 셋 — ① 주차장 해석({@link PkltUtztnPkltIdResolver}) · ② 감사 기록(성공·실패 모두) ·
- * ③ {@code msmt_ym} → {@code tot_ym} 변환.
+ * <p>주차장을 매칭하고 감사 이력과 원천 이용 관측을 전달한다.
  *
  * <p>🔴 해석 실패는 <b>행 단위 확정 실패</b>다 — 감사 표에 사유를 남긴 뒤
  * {@link PkltUtztnSkippableException} 을 던져 그 행만 스킵한다. 기록이 청크 롤백에 휩쓸리지 않도록
@@ -39,7 +38,7 @@ public class PkltUtztnProcessor implements ItemProcessor<PkltUtztnOriginRow, Pkl
             throw new PkltUtztnSkippableException(match.failRsn(),
                     "원천 '" + row.pkltNm() + "' / '" + row.pkltAddr() + "' (후보 " + match.candCnt() + "개)");
         }
-        // 🔴 변환은 여기서 한다 — CHAR(6) 에 원문(7자)을 넣으면 잘리지 않고 22001 에러다.
-        return new PkltUtztnRow(match.pkltId(), row.totYm(), row.useCnt(), row.totYm() == null ? null : row.useRate(), row.srcJson());
+        row.totYm(); // 원천 조회에 쓰는 연월 형식을 검증한다.
+        return new PkltUtztnRow(match.pkltId(), row.useCnt(), row.pkltCpcty(), row.srcJson());
     }
 }

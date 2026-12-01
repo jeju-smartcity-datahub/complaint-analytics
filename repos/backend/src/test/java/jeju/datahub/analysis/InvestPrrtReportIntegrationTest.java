@@ -251,18 +251,18 @@ class InvestPrrtReportIntegrationTest {
     }
 
     @Test
-    @DisplayName("2. 기간을 생략하면 '오늘 기준 최근 1년(12개월)' 이 실제 날짜로 저장된다 · DOCX 도 받는다")
+    @DisplayName("2. 기간을 생략하면 '어제 기준 최근 1년(12개월)' 이 실제 날짜로 저장된다 · DOCX 도 받는다")
     void defaultPeriodIsStoredAsActualDates() {
         ZoneId zone = ZoneId.of("Asia/Seoul");
-        LocalDate before = LocalDate.now(zone);
+        LocalDate before = LocalDate.now(zone).minusDays(1);
         JsonNode body = createOk(request(null, null, null, null, "DOCX"));
-        LocalDate after = LocalDate.now(zone);
+        LocalDate after = LocalDate.now(zone).minusDays(1);
 
         Map<String, Object> excn = jdbcTemplate.queryForMap("SELECT anls_bgng_ymd, anls_end_ymd"
                 + " FROM parking.tb_anls_excn WHERE excn_id = ?", body.path("excnId").asLong());
         LocalDate bgng = LocalDate.parse((String) excn.get("anls_bgng_ymd"), InvestPrrtTestData.YMD);
         LocalDate end = LocalDate.parse((String) excn.get("anls_end_ymd"), InvestPrrtTestData.YMD);
-        assertThat(end).as("종료일 = 오늘").isBetween(before, after);
+        assertThat(end).as("종료일 = 어제").isBetween(before, after);
         assertThat(bgng).isEqualTo(end.minusMonths(InvestPrrtService.DEFAULT_PRD_MONTHS));
         assertThat(body.path("bgngYmd").asText()).isEqualTo(excn.get("anls_bgng_ymd"));
         assertThat(body.path("endYmd").asText()).isEqualTo(excn.get("anls_end_ymd"));

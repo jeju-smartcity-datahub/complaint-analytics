@@ -84,7 +84,7 @@ class PkltSftyChckOriginRowTest {
     }
 
     @Test
-    @DisplayName("chck_ymd NULL 은 통과(Processor 가 YMD_INVALID), 소수 표기는 예외")
+    @DisplayName("원천 점검일의 NULL은 보존하고 소수 표기는 스키마 오류로 처리한다")
     void chckYmdShapes() {
         ObjectNode nullYmd = node(true);
         nullYmd.putNull("chck_ymd");

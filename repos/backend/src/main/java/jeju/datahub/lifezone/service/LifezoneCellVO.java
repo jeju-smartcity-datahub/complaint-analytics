@@ -64,7 +64,7 @@ public class LifezoneCellVO {
     private String emdNm;
 
     /**
-     * 구역명. 셀 전량은 {@code {읍면동명} 격자 {격자코드}} 폴백이다.
+     * 구역명. 셀 전량은 {@code {읍면동명}} 폴백(격자코드 제거)이다.
      *
      * <p>{@code emdNm} 이 없으면 {@code 격자 {격자코드}} 다. <b>순위 행만</b>
      * {@code ranking[].cntrPoiNm} 에서 VWorld POI 이름으로 대체된다 — 셀 전량을 태우지 않기 위해서다

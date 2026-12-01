@@ -11,6 +11,8 @@ import ManualReportToolbar from '../components/reports/ManualReportToolbar'
 import {
   EMPTY_MANUAL_FILTER,
   SRC_ALL,
+  SRC_AI,
+  AI_SRC_NM,
   type ManualReportFilter,
 } from '../components/reports/manualReportFilter'
 import type { CommonCodeItem } from '../api/commonCodes'
@@ -77,13 +79,19 @@ import { useReportPreview } from '../lib/report/useReportPreview'
 /** 페이지당 행 수. 서버 `size` 와 `Pager.perPage` 가 같은 값을 써야 총 페이지 수가 맞는다. */
 const PER_PAGE = 10
 
-/** 세그먼트 탭 정의. `crtType` 은 서버 쿼리 파라미터 값과 1:1 이다. */
+/**
+ * 세그먼트 탭 정의. `crtType` 은 탭 키다 — 서버로 보내는 값은 `TAB_QUERY` 다.
+ * 직접 생성 탭은 AI 어시스턴트가 만든 보고서(`AI`)도 함께 보여준다 — 둘 다 "내가 만든 것" 이라 열람 규칙이 같다.
+ */
 const TABS = [
   { crtType: 'AUTO', label: '자동 생성 보고서' },
   { crtType: 'MANUAL', label: '직접 생성 보고서' },
 ] as const
 
 type CrtType = (typeof TABS)[number]['crtType']
+
+/** 탭 → 서버 `crtType` 쿼리 값. 🔴 `AUTO` 는 다른 값과 섞으면 400 이다(열람 규칙이 다르다). */
+const TAB_QUERY: Record<CrtType, string> = { AUTO: 'AUTO', MANUAL: 'MANUAL,AI' }
 
 /** 탭별 표 헤더. 자동/직접은 컬럼 수(7)는 같고 3칸의 의미가 다르다. */
 const HEADERS: Record<CrtType, readonly string[]> = {
@@ -301,12 +309,24 @@ export default function ReportsPage() {
     if (tab !== 'MANUAL') return undefined
     const f: ReportListFilter = {
       keyword: debouncedKeyword || undefined,
-      anlsTypeCd: manualFilter.anlsTypeCd === SRC_ALL ? undefined : manualFilter.anlsTypeCd,
+      // `AI 어시스턴트` 는 코드가 아니라 생성구분으로 거른다(아래 crtTypeQuery) — anlsTypeCd 로 보내면 400
+      anlsTypeCd:
+        manualFilter.anlsTypeCd === SRC_ALL || manualFilter.anlsTypeCd === SRC_AI
+          ? undefined
+          : manualFilter.anlsTypeCd,
       fromYmd: manualFilter.fromYmd || undefined,
       toYmd: manualFilter.toYmd || undefined,
     }
     return Object.values(f).some((v) => v !== undefined) ? f : undefined
   }, [tab, debouncedKeyword, manualFilter.anlsTypeCd, manualFilter.fromYmd, manualFilter.toYmd])
+
+  /** 출처가 `AI 어시스턴트` 인가 — 직접 생성 탭에서만 의미가 있다. */
+  const aiSrcOnly = tab === 'MANUAL' && manualFilter.anlsTypeCd === SRC_AI
+  /**
+   * 서버로 보내는 생성구분. 직접 생성 탭은 기본 `MANUAL,AI` 이고, 출처 `AI 어시스턴트` 면 `AI` 만이다.
+   * (다른 출처를 고르면 `anlsTypeCd` 조건에 AI 행이 걸리지 않아 자연히 빠진다.)
+   */
+  const crtTypeQuery = aiSrcOnly ? 'AI' : TAB_QUERY[tab]
 
   /** 툴바 입력. 출처·날짜는 즉시 서버용 필터가 바뀌므로 그 자리에서 페이지를 되돌린다. */
   const changeManualFilter = (next: ManualReportFilter) => {
@@ -353,7 +373,7 @@ export default function ReportsPage() {
     // 이전 탭/페이지의 결과를 비운다 — 남겨두면 조회 중에 **다른 탭의 총 건수**로 페이저가 그려진다.
     setData(null)
 
-    fetchReports(tab, page, PER_PAGE, listFilter)
+    fetchReports(crtTypeQuery, page, PER_PAGE, listFilter)
       .then((res) => {
         if (cancelled) return
         setData(res)
@@ -370,7 +390,7 @@ export default function ReportsPage() {
     return () => {
       cancelled = true
     }
-  }, [tab, page, reloadKey, listFilter])
+  }, [tab, page, reloadKey, listFilter, crtTypeQuery])
 
   /** 미리보기 열기. 본문 비우기·조회는 훅이 한다 — 여기선 화면 고유 동작만 얹는다. */
   const openPreview = (report: ReportListItem) => {
@@ -494,7 +514,7 @@ export default function ReportsPage() {
                 {!loading && !loadError && rows.length === 0 && (
                   <tr>
                     <td className="col-center" colSpan={colCount}>
-                      {listFilter ? '조건에 맞는 보고서가 없습니다.' : '생성된 보고서가 없습니다.'}
+                      {listFilter || aiSrcOnly ? '조건에 맞는 보고서가 없습니다.' : '생성된 보고서가 없습니다.'}
                     </td>
                   </tr>
                 )}
@@ -518,7 +538,7 @@ export default function ReportsPage() {
                         </>
                       ) : (
                         <>
-                          <td>{r.srcNm ?? '-'}</td>
+                          <td>{r.srcNm ?? (r.crtType === 'AI' ? AI_SRC_NM : '-')}</td>
                           <td>{r.anlsPrdExpln ?? '-'}</td>
                         </>
                       )}

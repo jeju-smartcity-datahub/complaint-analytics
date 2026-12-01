@@ -15,7 +15,7 @@ import org.springframework.test.context.ActiveProfiles;
 /**
  * {@link AdmDistResolver} 2단 공간매칭 테스트.
  *
- * <p><b>로컬 DB(deploy/local, {@code jeju-datahub-db})가 떠 있어야 한다.</b> PostGIS 함수·GiST
+ * <p><b>로컬 DB({@code docs/설치가이드.md} 1장)가 떠 있어야 한다.</b> PostGIS 함수·GiST
  * 인덱스·실제 경계 폴리곤 74개에 붙어야 의미가 있어 인메모리 DB 로 대체하지 않는다. 조회 전용이라
  * {@code @Transactional} 없이도 데이터를 건드리지 않는다.
  */

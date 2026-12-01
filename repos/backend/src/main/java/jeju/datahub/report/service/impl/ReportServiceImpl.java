@@ -69,13 +69,13 @@ public class ReportServiceImpl extends EgovAbstractServiceImpl implements Report
     private final RptpRepository rptpRepository;
 
     @Override
-    public PageResponse<ReportListVO> selectReports(String crtType, String ownerId, ReportListFilter filter,
+    public PageResponse<ReportListVO> selectReports(List<String> crtTypes, String ownerId, ReportListFilter filter,
                                                     int page, int size) {
         // null 은 "필터 없음" 으로 본다 — 매퍼가 filter.* 를 읽으므로 여기서 상수로 바꿔 둔다
         ReportListFilter f = (filter == null) ? ReportListFilter.NONE : filter;
         validateListFilter(f);
         // 🔴 총건수와 목록이 같은 ownerId·filter 를 쓴다 — 조건이 갈리면 마지막 페이지가 빈다
-        int totalElements = reportMapper.selectReportCount(crtType, ownerId, f);
+        int totalElements = reportMapper.selectReportCount(crtTypes, ownerId, f);
         // 총건수가 0 이면 목록 쿼리를 보낼 이유가 없다 (JOIN 6개짜리 쿼리를 아낀다)
         if (totalElements == 0) {
             return PageResponse.of(Collections.<ReportListVO>emptyList(), page, size, totalElements);
@@ -83,7 +83,7 @@ public class ReportServiceImpl extends EgovAbstractServiceImpl implements Report
         // offset 은 long 으로 계산한다 — page 가 크면 page * size 가 int 범위를 넘어
         // 음수 OFFSET 으로 뒤집힐 수 있다 (SQL 오류 500)
         long offset = (long) page * size;
-        List<ReportListVO> content = reportMapper.selectReportList(crtType, ownerId, f, size, offset);
+        List<ReportListVO> content = reportMapper.selectReportList(crtTypes, ownerId, f, size, offset);
         return PageResponse.of(content, page, size, totalElements);
     }
 

@@ -59,7 +59,7 @@ import jeju.datahub.complaint.service.TypeCountVO;
  * 전략). 다만 이 테스트는 <b>조회 전용</b>이라 DB 를 전혀 바꾸지 않는다 — 그래서 시드
  * 복원({@code @AfterEach})도 두지 않는다.
  *
- * <p>로컬 PostgreSQL({@code ./local.sh infra})을 그대로 쓴다.
+ * <p>로컬 PostgreSQL({@code docs/설치가이드.md} 1장의 DB)을 그대로 쓴다.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class ComplaintTrendIntegrationTest {

@@ -453,7 +453,7 @@ class LifezoneCngstIntegrationTest {
     }
 
     /**
-     * 셀 구역명 = 호출 전 캐시 이름(있으면) · 아니면 폴백({@code … 격자 {코드}}). 셀 SQL 이 순위 resolver 보다
+     * 셀 구역명 = 호출 전 캐시 이름(있으면) · 아니면 폴백({@code {읍면동명}}). 셀 SQL 이 순위 resolver 보다
      * 먼저 돌아 같은 요청이 채운 키는 셀에 반영될 수 없다 — 호출 뒤 스냅샷을 허용하면 외부 조회 회귀를 놓친다.
      */
     private static void assertCellZoneNm(LifezoneCngstCellVO c, Map<String, String> cacheBefore) {
@@ -463,7 +463,8 @@ class LifezoneCngstIntegrationTest {
             assertThat(c.getCntrPoiNm()).as("%s — 캐시(%s)에 이름이 있으면 그 이름", c.getGridCd(), key).isEqualTo(before);
         } else {
             assertThat(c.getCntrPoiNm()).as("%s — 캐시가 없는 셀은 폴백(셀은 외부를 부르지 않는다)", c.getGridCd())
-                    .endsWith("격자 " + c.getGridCd());
+                    .isEqualTo(c.getEmdNm() == null || c.getEmdNm().isBlank()
+                            ? "격자 " + c.getGridCd() : c.getEmdNm().trim());
         }
         assertThat(c.getCntrPoiNm()).doesNotEndWith(" 일대").isNotEqualTo("위치 미상");
     }

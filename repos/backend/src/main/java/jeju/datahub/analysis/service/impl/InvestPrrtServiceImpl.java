@@ -234,7 +234,8 @@ public class InvestPrrtServiceImpl extends EgovAbstractServiceImpl implements In
     }
 
     /**
-     * 기간을 확정한다. 둘 다 없으면 <b>오늘에서 12개월(1년) 전 ~ 오늘</b>(오늘 포함), 한쪽만 오면 400.
+     * 기간을 확정한다. 둘 다 없으면 <b>어제에서 12개월(1년) 전 ~ 어제</b>(어제 포함 — 분석 화면 공통 기준일은 어제다.
+     * 민원은 매일 02:00 에 전날분을 수집해 오늘 칸이 거의 비어 있다), 한쪽만 오면 400.
      *
      * @return {@code [시작일, 종료일]} (양끝 포함)
      */
@@ -242,8 +243,8 @@ public class InvestPrrtServiceImpl extends EgovAbstractServiceImpl implements In
         boolean noBgng = blankToNull(bgngYmd) == null;
         boolean noEnd = blankToNull(endYmd) == null;
         if (noBgng && noEnd) {
-            LocalDate today = today();
-            return new LocalDate[] {today.minusMonths(DEFAULT_PRD_MONTHS), today};
+            LocalDate base = today().minusDays(1);
+            return new LocalDate[] {base.minusMonths(DEFAULT_PRD_MONTHS), base};
         }
         if (noBgng || noEnd) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,

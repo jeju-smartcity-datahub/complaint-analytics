@@ -1,13 +1,13 @@
 # =============================================================================
-# local 프로파일 — 로컬 개발 (Docker PostgreSQL: deploy/local)
+# local 프로파일 — 로컬 개발 (Docker PostgreSQL)
 #
 # `./gradlew bootRun` 만으로도 이 프로파일이 기본 적용된다 (application.yml 기본값).
 # 포트는 백엔드(8180) 와 겹치지 않도록 8280 을 쓴다.
 #
-# DB 접속 기본값은 deploy/local/.env 와 동일하다 (jeju/jeju1234@localhost:25432).
+# DB 접속 기본값은 jeju/jeju1234@localhost:25432 다 (docs/설치가이드.md 3장 참고).
 # Spring Batch 메타 테이블 접두(batch.BATCH_)·스키마 초기화 정책은 공통 application.yml 참조.
 #
-# 외부 API 자격증명은 루트 .env 를 local.sh 가 export 해 주입한다:
+# 외부 API 자격증명은 환경변수로 주입한다:
 #   VWORLD_API_KEY (아래 geocode.*), DHUB_USER_EMAIL / DHUB_USER_PW (공통 application.yml 의 dhub.*)
 # =============================================================================
 server:
@@ -54,7 +54,7 @@ geocode:
   transient-outage-threshold: 10
 
 # 보고서 자동 생성(④ reportAutoCrtJob)이 부르는 백엔드 내부 API.
-# 🔴 local 백엔드는 local 프로파일 포트 8180 이다(./local.sh backend). dev 프로파일(8070)로
+# 🔴 local 백엔드는 local 프로파일 포트 8180 이다. dev 프로파일(8070)로
 #    띄웠다면 여기를 맞춘다 — 프론트 vite 프록시가 8180 을 보는 것과 같은 전제다.
 # 🔴 끝에 '/' 금지 — //api/internal/... 이 된다.
 # ⚠️ 로컬 백엔드는 app.internal-api.enabled=false 라 INTERNAL_API_KEY 없이도 통과한다.

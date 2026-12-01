@@ -16,6 +16,7 @@ import jeju.datahub.auth.service.AuthUserSyncService;
 import jeju.datahub.auth.service.AuthUserVO;
 import jeju.datahub.auth.service.LoginUserVO;
 import jeju.datahub.auth.service.OidcLoginTokenStore;
+import jeju.datahub.auth.service.impl.AuthDiagHttpInterceptor;
 import jeju.datahub.auth.service.impl.AuthDiagLog;
 import jeju.datahub.auth.service.impl.AuthMapper;
 import jeju.datahub.auth.service.impl.DhubPasswordAuthClient;
@@ -214,6 +215,10 @@ public class AuthController {
                 .queryParam("code_challenge_method", "S256")
                 .encode().build().toUriString();
 
+        // 🔴 한시적 진단 로그(스위치 OFF 면 찍지 않는다). state·challenge 는 지문만.
+        AuthDiagLog.authorizeIssued(props.isDiagLogEnabled(), reg.getProviderDetails().getAuthorizationUri(),
+                reg.getClientId(), reg.getRedirectUri(), String.join(" ", reg.getScopes()), state, challenge);
+
         return Map.of("authorizeUrl", url);
     }
 
@@ -237,6 +242,9 @@ public class AuthController {
         String sessionState = (String) session.getAttribute(OIDC_STATE);
         String verifier = (String) session.getAttribute(OIDC_VERIFIER);
         Instant issuedAt = (Instant) session.getAttribute(OIDC_ISSUED_AT);
+        boolean diag = props.isDiagLogEnabled();
+        // 🔴 검증 **앞**에 찍는다(400 의 원인을 가르는 유일한 자료). code·state 는 지문만.
+        AuthDiagLog.callbackReceived(diag, code, state, sessionState, verifier != null, issuedAt, body.keySet());
         if (!StringUtils.hasText(code) || sessionState == null || !sessionState.equals(state)
                 || verifier == null || issuedAt == null
                 || issuedAt.plus(AUTHZ_TTL).isBefore(Instant.now())) {
@@ -254,6 +262,13 @@ public class AuthController {
 
         // 2) 토큰 교환 — Spring 것을 그대로 쓴다 (client_secret_basic·code_verifier 를 알아서 싣는다)
         var tokenResponseClient = new RestClientAuthorizationCodeTokenResponseClient();  // SS 6.4 권장
+        if (diag) {
+            // 🔴 진단 시에만 표준 기본값과 같은 구성(oauth2) + HTTP 로그 인터셉터로 바꾼다.
+            //    스위치 OFF 경로는 종전과 같다(기본 RestClient). 토큰·secret·code 는 인터셉터가 마스킹한다.
+            tokenResponseClient.setRestClient(DhubTokenExchangeClient.oauth2(RestClient.builder())
+                    .requestInterceptor(new AuthDiagHttpInterceptor(() -> true, "token-endpoint(code)"))
+                    .build());
+        }
         OAuth2AuthorizationRequest authzReq = OAuth2AuthorizationRequest.authorizationCode()
                 .authorizationUri(reg.getProviderDetails().getAuthorizationUri())
                 .clientId(reg.getClientId()).redirectUri(reg.getRedirectUri())
@@ -283,13 +298,20 @@ public class AuthController {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "토큰 교환에 실패했습니다.");
         }
 
+        String rawIdToken = (String) tokenRes.getAdditionalParameters().get(OidcParameterNames.ID_TOKEN);
+        AuthDiagLog.codeExchanged(diag, tokenRes.getAccessToken().getTokenType().getValue(),
+                tokenRes.getAccessToken().getScopes(), tokenRes.getAccessToken().getIssuedAt(),
+                tokenRes.getAccessToken().getExpiresAt(), tokenRes.getAccessToken().getTokenValue(),
+                tokenRes.getRefreshToken() == null ? null : tokenRes.getRefreshToken().getTokenValue(),
+                rawIdToken, tokenRes.getAdditionalParameters().keySet());
+
         // 3) id_token 검증 → OidcIdToken · OidcUserInfo
         //    JwtDecoder 를 직접 만들지 않는다 — OidcIdTokenDecoderFactory 가
         //    jwks_uri·RS256·iss/aud/exp 검증까지 규격대로 해 준다(1.1절).
-        Jwt jwt = new OidcIdTokenDecoderFactory().createDecoder(reg)
-                .decode((String) tokenRes.getAdditionalParameters().get(OidcParameterNames.ID_TOKEN));
+        Jwt jwt = new OidcIdTokenDecoderFactory().createDecoder(reg).decode(rawIdToken);
         OidcIdToken oidcIdToken = new OidcIdToken(
                 jwt.getTokenValue(), jwt.getIssuedAt(), jwt.getExpiresAt(), jwt.getClaims());
+        AuthDiagLog.idTokenClaims(diag, oidcIdToken.getClaims());
         Map<String, Object> userInfoClaims = fetchUserInfo(reg, tokenRes.getAccessToken().getTokenValue());
 
         // 🔴 **병합 전 DEBUG 로그** — 아래 401 가드보다 **먼저** 찍는다.
@@ -346,6 +368,7 @@ public class AuthController {
         OAuth2AccessTokenResponse managerRes = exchangeQuietly(loginAccess, AUDIENCE_MANAGER);   // 실패 → null
         profileClient.injectType(claims,
                 managerRes == null ? null : managerRes.getAccessToken().getTokenValue());   // null 이면 fetchType 이 empty 로 건너뛴다(기존 가드)
+        AuthDiagLog.syncInput(diag, claims);
 
         AuthUserVO vo;
         try {
@@ -377,8 +400,13 @@ public class AuthController {
                     .refreshToken(tokenRes.getRefreshToken() == null ? null
                                   : tokenRes.getRefreshToken().getTokenValue())
                     .build());
+        } else if (tokenRes.getRefreshToken() != null) {
+            // 교환 실패여도 refresh 는 담아 둔다. 다음 AI 요청이 갱신(재교환, 2초 간격 2회)부터
+            //    시도해 재로그인 없이 회복한다. 종전 "저장하지 않는다 → 재로그인 전까지 AI 503" 은 폐기.
+            agentTokenStore.saveRefreshOnly(session, tokenRes.getRefreshToken().getTokenValue());
         }
-        // agentRes == null 이면 저장하지 않는다 → AI 화면 503. 로그인은 계속.
+        // refresh 도 없으면 저장할 것이 없다 → AI 화면 503. 로그인은 계속.
+        AuthDiagLog.loginResult(diag, vo.getUserId(), vo.getUserAuthrtCd(), managerRes != null, agentRes != null);
 
         List<GrantedAuthority> authorities = List.of(new SimpleGrantedAuthority(vo.getUserAuthrtCd()));
         // 🔴 DefaultOidcUser 조립은 여기서만 한다 — 서비스는 Spring 타입을 만들지 않는다(이식성).
@@ -749,12 +777,14 @@ public class AuthController {
      * 아니라 registration 조회·assert 실패({@link RuntimeException} 전반)도 로그인을 막지 않게 {@code null} 로 접는다.
      * 🔴 문자열이 아니라 <b>응답 객체</b>를 돌려준다 — 교환 토큰의 수명({@code expiresAt})을 쓰는 호출부가 있다.
      * ⚠️ 로그에는 audience·예외 타입만 남긴다 — 메시지에 토큰·secret 이 섞일 수 있다.
+     * <b>재시도하지 않는다</b>({@code exchangeOnce}). IdP 장애 시 로그인을 붙잡지 않기 위해서다 —
+     * agent 교환이 실패해도 refresh 를 저장해 두므로 다음 AI 요청의 갱신 경로가 재시도로 회복한다.
      *
      * @return 교환 응답. 실패면 {@code null}
      */
     private OAuth2AccessTokenResponse exchangeQuietly(String subject, String audience) {
         try {
-            return tokenExchangeClient.exchange(subject, audience);
+            return tokenExchangeClient.exchangeOnce(subject, audience);
         } catch (DhubTokenExchangeException | OAuth2AuthorizationException | RestClientException | IllegalArgumentException | IllegalStateException e) { // 4.3: 교환 실패·registration 부재(ISE)·Assert(IAE)·전송 오류 — 전부 null 로 접는다
             log.warn("[token-exchange] 교환 실패 — 로그인은 계속한다 (audience={}, cause={})",
                     audience, e.getClass().getSimpleName());

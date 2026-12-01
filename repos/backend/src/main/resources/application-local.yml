@@ -2,8 +2,8 @@
 # local 프로파일 — 로컬 개발 (Docker PostgreSQL)
 #
 # `./gradlew bootRun` 만으로도 이 프로파일이 기본 적용된다 (application.yml 기본값).
-# 루트 `local.sh` 로 기동하면 .env 값을 환경변수로 주입해 아래 값을
-# 덮어쓸 수 있다(포트/DB를 .env 에서 바꿔도 반영됨).
+# 환경변수(SPRING_DATASOURCE_URL 등)를 주입하면 아래 값을
+# 덮어쓸 수 있다(docs/설치가이드.md 3장 참고).
 # =============================================================================
 server:
   port: 8180
@@ -53,7 +53,7 @@ spring:
 app:
   internal-api:
     enabled: false
-  # 🔴 배치 운영 프록시 — 로컬 배치 앱(./local.sh batch-app, 8280). 없으면 로컬 E2E 의 명령 API 가 전부 503.
+  # 🔴 배치 운영 프록시 — 로컬 배치 앱(8280). 없으면 로컬 E2E 의 명령 API 가 전부 503.
   #    로컬 배치는 키 필터가 꺼져 있어 api-key 는 비어도 된다
   batch-ops:
     base-url: ${BATCH_OPS_BASE_URL:http://localhost:8280}

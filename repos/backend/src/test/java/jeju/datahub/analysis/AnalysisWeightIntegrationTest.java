@@ -42,7 +42,7 @@ import jeju.datahub.support.IntegrationLoginSupport;
  * 그래서 "실제 커밋 + {@link #restoreSeed()} 수동 복원"을 쓴다
  * ({@code MenuAuthrtIntegrationTest}·{@code ReportIntegrationTest}·{@code RiskNotiIntegrationTest} 와 같은 전략).
  *
- * <p>로컬 PostgreSQL({@code ./local.sh infra})을 그대로 쓴다 — 모든 프로파일이 PostgreSQL 이고 H2 는 없다.
+ * <p>로컬 PostgreSQL({@code docs/설치가이드.md} 1장의 DB)을 그대로 쓴다 — 모든 프로파일이 PostgreSQL 이고 H2 는 없다.
  * 마이그레이션 53 + 67 + 77({@code database/migrations/sql/74-HOTSPOT-SCORE-CRTR-VL.sql} — 삭제)의
  * 시드 <b>22행</b>(분석유형 4종 · 가중치 12행 + 계수 10행)이 적용된 상태를 전제로 한다.
  * 마이그레이션 81({@code 81-POLICY-SIM-PARAM.sql})이 POLICY_SIM 계수 13행(CFC)을

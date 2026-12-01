@@ -1,12 +1,14 @@
 import { useState } from 'react'
 import axios from 'axios'
 import { AgentErrorNotice } from './AgentErrorNotice'
+import FileDownloadIcon from '../reports/FileDownloadIcon'
 import {
   agentErrorCode,
   createAiReport,
   type AgentErrorCode,
   type AiReportBlock,
 } from '../../api/ai'
+import type { AiReportFileFmt } from '../../lib/report/reportDownload'
 
 /*
  * 답변 속 HTML 보고서 카드.
@@ -18,12 +20,14 @@ import {
  *    (`components/ai` 에 이스케이프 해제 API 금지 규칙 유지).
  * 🔴 **훅·모달을 갖지 않는다** — `onPreview(title, html)` 콜백만 받는다. `useReportPreview()` 와
  *    `ReportPreviewModal` 은 `AiAssistantPage` 에 **한 벌** 있고 대화 스크롤 영역 밖 형제로 렌더된다
- *    (모달이 portal 이 아니다 — 말풍선마다 두면 스크롤 컨테이너 안에 갇힌다). PDF·DOCX 는 모달 안 버튼이다.
- * 🔴 `lib/report` 의 내보내기·템플릿을 import 하지 않는다(`RecentReportList` 와 같은 규칙).
- * 🔴 `보고서로 저장` 은 본문을 보내지 않는다 — `{msgId, rptIdx}` 만 보내고 서버가 다시 받아 꺼낸다.
- *    그래서 `sessionId`·`msgId` 가 없으면(새 대화 첫 응답 전 · 구 응답) 잠근다.
+ *    (모달이 portal 이 아니다 — 말풍선마다 두면 스크롤 컨테이너 안에 갇힌다).
+ * 🔴 `lib/report` 의 내보내기·템플릿을 import 하지 않는다(`RecentReportList` 와 같은 규칙) — 내려받기도 `onDownload` 콜백이다.
+ * 🔴 **`PDF`·`DOCX` 내려받기 = 보고서 저장이다**(분석 화면 내보내기와 같은 규칙) — 파일을 받은 뒤 `최근 리포트` 에 등록한다.
+ *    저장 실패가 이미 받은 파일을 무르지 않도록 파일이 먼저다. 저장은 멱등이라 다른 형식을 또 받아도 행이 늘지 않는다.
+ * 🔴 저장은 본문을 보내지 않는다 — `{msgId, rptIdx}` 만 보내고 서버가 다시 받아 꺼낸다.
+ *    그래서 `sessionId`·`msgId` 가 없으면(새 대화 첫 응답 전 · 구 응답) 파일만 내려받는다.
  *
- * `PENDING`(끝 마커 없음)은 "생성 중" 으로 그리고 두 버튼을 잠근다. 재조회는 카드가 아니라
+ * `PENDING`(끝 마커 없음)은 "생성 중" 으로 그리고 세 버튼을 잠근다. 재조회는 카드가 아니라
  *    **페이지가 한다**(10초 간격 · 최대 3분). 3분이 지나면 `pendingExpired` 가 켜져 미완성 안내 +
  *    `다시 불러오기`(1회 재조회)로 바뀐다. `TRUNCATED`(길이 상한 잘림)는 기다리지 않고 곧바로 그 안내다.
  */
@@ -49,6 +53,9 @@ const ERROR_STYLE = {
   color: 'var(--status-negative)',
 } as const
 
+/** `.tag` 에 `:disabled` 규칙이 없어 비활성 표현만 인라인으로 둔다. */
+const TAG_DISABLED_STYLE = { opacity: 0.5, cursor: 'not-allowed' } as const
+
 /** 저장 상태. `failed` 는 404 와 그 밖을 가른다(404 는 status 로 판정 — 본문 `code` 가 없을 수 있다). */
 type SaveState =
   | { kind: 'idle' }
@@ -62,17 +69,20 @@ export default function AiReportCard({
   sessionId,
   msgId,
   onPreview,
+  onDownload,
   onReportSaved,
   pendingExpired = false,
   onReloadPending,
 }: {
   report: AiReportBlock
-  /** 현재 대화 세션 ID. 없으면 `보고서로 저장` 을 잠근다. */
+  /** 현재 대화 세션 ID. 없으면 내려받아도 보고서로 저장하지 않는다. */
   sessionId?: string | null
-  /** 이 답변의 메시지 ID. 없으면 `보고서로 저장` 을 잠근다. */
+  /** 이 답변의 메시지 ID. 없으면 내려받아도 보고서로 저장하지 않는다. */
   msgId?: string | null
   /** 미리보기 열기 — 페이지의 `useReportPreview().openHtml`. 없으면 `미리보기` 를 잠근다. */
   onPreview?: (title: string, html: string) => void
+  /** 파일 내려받기 — 페이지의 `exportAiReport`. 없으면 `PDF`·`DOCX` 를 잠근다. */
+  onDownload?: (fileFmt: AiReportFileFmt, title: string, html: string) => Promise<void>
   /** 저장 성공(생성 201·멱등 200) 알림 — 페이지가 `최근 리포트` 를 재조회한다. */
   onReportSaved?: () => void
   /** 자동 재조회 3분이 끝났는데도 `PENDING` 이다. */
@@ -81,6 +91,9 @@ export default function AiReportCard({
   onReloadPending?: () => void
 }) {
   const [save, setSave] = useState<SaveState>({ kind: 'idle' })
+  /** 내려받는 동안 두 버튼을 함께 잠근다 — 연타로 같은 파일이 여러 번 만들어지는 것을 막는다. */
+  const [downloading, setDownloading] = useState(false)
+  const [downloadFailed, setDownloadFailed] = useState(false)
 
   const title = report.title?.trim() || FALLBACK_TITLE
   const done = report.stts === 'DONE' && report.html != null
@@ -88,6 +101,7 @@ export default function AiReportCard({
   const generating = report.stts === 'PENDING' && !pendingExpired
 
   const canPreview = done && onPreview != null
+  const canDownload = done && onDownload != null && !downloading
   const canSave =
     done && sessionId != null && msgId != null && save.kind !== 'saving' && save.kind !== 'saved'
 
@@ -106,6 +120,20 @@ export default function AiReportCard({
           setSave({ kind: 'failed', code: agentErrorCode(e) })
         }
       })
+  }
+
+  const handleDownload = async (fileFmt: AiReportFileFmt) => {
+    if (!canDownload || report.html == null) return
+    setDownloading(true)
+    setDownloadFailed(false)
+    try {
+      await onDownload(fileFmt, title, report.html)
+      handleSave()
+    } catch {
+      setDownloadFailed(true)
+    } finally {
+      setDownloading(false)
+    }
   }
 
   return (
@@ -127,13 +155,20 @@ export default function AiReportCard({
         </p>
       )}
 
-      {done && <p style={NOTE_STYLE}>미리보기에서 PDF·DOCX 로 내려받을 수 있어요.</p>}
-
-      <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-16)' }}>
-        {/* 🔴 미완성(`PENDING`·`TRUNCATED`)은 두 버튼을 잠근다. */}
+      <div
+        style={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          gap: 'var(--space-6)',
+          marginTop: 'var(--space-10)',
+        }}
+      >
+        {/* 🔴 미완성(`PENDING`·`TRUNCATED`)은 세 버튼을 잠근다. */}
         <button
           type="button"
-          className="cite__link"
+          className="tag tag--file"
+          style={canPreview ? undefined : TAG_DISABLED_STYLE}
           disabled={!canPreview}
           onClick={() => {
             if (canPreview && report.html != null) onPreview(title, report.html)
@@ -141,8 +176,31 @@ export default function AiReportCard({
         >
           미리보기
         </button>
-        <button type="button" className="cite__link" disabled={!canSave} onClick={handleSave}>
-          {save.kind === 'saving' ? '저장 중…' : save.kind === 'saved' ? '저장됨' : '보고서로 저장'}
+        <button
+          type="button"
+          className="tag tag--file"
+          aria-label={`${title} PDF 다운로드`}
+          style={canDownload ? undefined : TAG_DISABLED_STYLE}
+          disabled={!canDownload}
+          onClick={() => {
+            void handleDownload('PDF')
+          }}
+        >
+          <FileDownloadIcon />
+          PDF
+        </button>
+        <button
+          type="button"
+          className="tag tag--file"
+          aria-label={`${title} DOCX 다운로드`}
+          style={canDownload ? undefined : TAG_DISABLED_STYLE}
+          disabled={!canDownload}
+          onClick={() => {
+            void handleDownload('DOCX')
+          }}
+        >
+          <FileDownloadIcon />
+          DOCX
         </button>
         {report.stts === 'PENDING' && pendingExpired && onReloadPending && (
           <button type="button" className="cite__link" onClick={onReloadPending}>
@@ -150,6 +208,12 @@ export default function AiReportCard({
           </button>
         )}
       </div>
+
+      {downloadFailed && (
+        <p style={ERROR_STYLE} role="alert">
+          내보내기 실패
+        </p>
+      )}
 
       {save.kind === 'notFound' && (
         <p style={ERROR_STYLE} role="alert">

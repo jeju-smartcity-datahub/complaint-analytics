@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import MessageBubble, { AiAvatar } from './MessageBubble'
 import { AgentErrorNotice } from './AgentErrorNotice'
 import type { AgentErrorCode, AiMessage } from '../../api/ai'
+import type { AiReportFileFmt } from '../../lib/report/reportDownload'
 
 /*
  * 좌측 대화 재생 영역 `.chat-scroll`.
@@ -92,6 +93,7 @@ export default function ConversationView({
   onRefresh,
   sessionId = null,
   onPreview,
+  onDownload,
   onReportSaved,
   pendingExpired = false,
   onReloadPending,
@@ -122,11 +124,13 @@ export default function ConversationView({
   onRefresh?: () => void
   /**
    * 현재 대화 세션 ID — 답변 속 보고서 카드의 저장 대상. 새 대화 첫 응답 전이면 `null`
-   * (카드가 `보고서로 저장` 을 잠근다). 🔴 프론트가 만든 값이 아니다 — 목록·전송 응답이 준 값이다.
+   * (카드가 파일만 내려받고 저장은 건너뛴다). 🔴 프론트가 만든 값이 아니다 — 목록·전송 응답이 준 값이다.
    */
   sessionId?: string | null
   /** 보고서 미리보기 열기 — 페이지 한 벌의 `useReportPreview().openHtml`. 말풍선 → 카드로 전달만 한다. */
   onPreview?: (title: string, html: string) => void
+  /** 보고서 파일 내려받기 — 페이지의 `exportAiReport`. 말풍선 → 카드로 전달만 한다. */
+  onDownload?: (fileFmt: AiReportFileFmt, title: string, html: string) => Promise<void>
   /** 보고서 저장 성공(201·200) 알림 — 페이지가 `최근 리포트` 를 재조회한다. 전달만 한다. */
   onReportSaved?: () => void
   /** 자동 재조회 3분이 끝났는데도 `PENDING` 보고서가 남았다(카드가 미완성 안내로 바꾼다). */
@@ -192,6 +196,7 @@ export default function ConversationView({
             msgId={m.msgId}
             sessionId={sessionId}
             onPreview={onPreview}
+            onDownload={onDownload}
             onReportSaved={onReportSaved}
             pendingExpired={pendingExpired}
             onReloadPending={onReloadPending}

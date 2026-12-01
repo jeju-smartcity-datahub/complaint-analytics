@@ -104,7 +104,7 @@ export interface AiSessionDetail {
 }
 
 /**
- * Agent 프록시 에러 코드 8종(`AGENT_TOOL_CALL_UNRESOLVED`).
+ * Agent 프록시 에러 코드 9종(`AGENT_TOOL_CALL_UNRESOLVED` · `AGENT_ANSWER_PENDING`).
  *
  * 여기 빠진 code 가 오면 화면이 "그 밖" 분기로 떨어져 **붙이면 안 되는 `다시 시도` 를 붙인다**.
  */
@@ -117,6 +117,7 @@ export type AgentErrorCode =
   | 'AGENT_UPSTREAM_ERROR' // 502 — 유일한 `다시 시도` 경로
   | 'AGENT_NO_ANSWER' // 502 — AI 가 답변을 만들지 못했다 (원인을 단정하지 않는다)
   | 'AGENT_TOOL_CALL_UNRESOLVED' // 409 — 도구 호출 자동 거절 뒤에도 또 도구 호출. 다시 눌러도 같다 → 관리자 문의
+  | 'AGENT_ANSWER_PENDING' // 504 — 서버가 질문을 받았는데 상한(240s)까지 답이 없다. 다시 보내면 중복 → 대화 새로고침
 
 /**
  * 런타임 판정용 코드 목록. 위 유니온과 **한 벌로 유지한다.**
@@ -134,12 +135,13 @@ const AGENT_ERROR_CODES: readonly AgentErrorCode[] = [
   'AGENT_UPSTREAM_ERROR',
   'AGENT_NO_ANSWER',
   'AGENT_TOOL_CALL_UNRESOLVED',
+  'AGENT_ANSWER_PENDING',
 ]
 
 /**
  * 응답 본문의 `{"code": …}` 를 꺼낸다. 없으면 null(네트워크 오류·비정형 응답).
  *
- * 🔴 **아는 8종이 아니면 null 이다.** 문자열을 그대로 통과시키면 화면이 모르는 코드를 아는 척
+ * 🔴 **아는 9종이 아니면 null 이다.** 문자열을 그대로 통과시키면 화면이 모르는 코드를 아는 척
  * 분기해 잘못된 안내를 붙인다 — 모르면 "그 밖" 분기로 보내는 것이 옳다.
  */
 export function agentErrorCode(e: unknown): AgentErrorCode | null {
@@ -149,6 +151,18 @@ export function agentErrorCode(e: unknown): AgentErrorCode | null {
   const code: unknown = (data as { code?: unknown }).code
   if (typeof code !== 'string') return null
   return AGENT_ERROR_CODES.includes(code as AgentErrorCode) ? (code as AgentErrorCode) : null
+}
+
+/**
+ * `AGENT_ANSWER_PENDING`(504) 응답에 실린 세션 ID. 그 밖이면 null.
+ *
+ * 🔴 **새 대화**에서 이 실패가 나면 프론트는 세션 ID 를 모른다(백엔드가 만든다) — 이 값을 지금 대화로
+ *    삼아야 `대화 새로고침` 이 그 대화를 연다. 서버는 질문을 이미 받았으므로 **다시 보내지 않는다.**
+ */
+export function agentPendingSessionId(e: unknown): string | null {
+  if (agentErrorCode(e) !== 'AGENT_ANSWER_PENDING' || !axios.isAxiosError(e)) return null
+  const sid: unknown = (e.response?.data as { sessionId?: unknown } | undefined)?.sessionId
+  return typeof sid === 'string' && sid.length > 0 ? sid : null
 }
 
 /**
@@ -236,9 +250,11 @@ export interface AiChatResponse {
  * 공용 `api` 인스턴스는 `client.ts` 에서 **`timeout: 10_000`** 이다 — 백엔드 전송 타임아웃이
  * 120초(`app.agent.chat-timeout-ms`)인데 프론트가 10초에 먼저 끊으면 **정상 답변이 항상 실패로
  * 보인다.** 🔴 **전역 값을 올리지 않는다**(모든 화면의 실패가 2분씩 느려진다) — 이 호출에만 넘긴다.
- * 값은 백엔드 120s + 여유 5s.
+ * 값은 백엔드 **챗 전체 상한 240s**(`app.agent.chat-retry.total-budget-ms` — 확인 후 재시도 ·
+ * "준비 중" 재확인 포함) + 여유 5s. 🔴 백엔드 상한보다 작으면 서버가 답을 회수하기 전에 프론트가 끊는다.
+ * nginx `/api/ai/` 의 `proxy_read_timeout`(250s)도 짝이다.
  */
-const CHAT_TIMEOUT_MS = 125_000
+const CHAT_TIMEOUT_MS = 245_000
 
 /**
  * 대화 전송(동기). 응답이 올 때까지 기다린다 — 이번 범위는 스트리밍이 아니다.

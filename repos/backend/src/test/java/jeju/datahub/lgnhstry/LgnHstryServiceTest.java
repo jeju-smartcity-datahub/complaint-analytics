@@ -30,7 +30,7 @@ import jeju.datahub.lgnhstry.service.impl.LgnHstryServiceImpl;
  * 로그인 이력 기록 서비스 통합 테스트.
  *
  * <p>이 레포에는 H2·Testcontainers 가 없다(build.gradle 실측 — starter-test 만) — {@code @SpringBootTest}
- * 는 <b>실 PostgreSQL</b>({@code ./local.sh infra} 로 띄운 로컬 DB)에 붙는다.
+ * 는 <b>실 PostgreSQL</b>({@code docs/설치가이드.md} 1장으로 띄운 로컬 DB)에 붙는다.
  *
  * <p>🔴 <b>{@code @Transactional} 롤백을 쓰지 않는다.</b> 검증 대상이 {@code REQUIRES_NEW} 자체라
  * 테스트를 트랜잭션으로 감싸면 "롤백돼도 남는다"는 회귀 테스트가 성립하지 않는다. 대신 실제로 커밋하고

@@ -8,9 +8,11 @@ import RecentReportList from '../components/ai/RecentReportList'
 import RecentSessionList from '../components/ai/RecentSessionList'
 import { useSatisfactionSurvey } from '../components/ai/useSatisfactionSurvey'
 import ReportPreviewModal from '../components/reports/ReportPreviewModal'
+import { exportAiReport } from '../lib/report/reportDownload'
 import { useReportPreview } from '../lib/report/useReportPreview'
 import {
   agentErrorCode,
+  agentPendingSessionId,
   deleteAiSession,
   fetchAiSession,
   fetchAiSessions,
@@ -27,6 +29,7 @@ import {
  * 레이아웃·DOM 은 시안을 그대로 옮겼고,
  * 데이터만 목데이터 대신 실 API(`src/api/ai.ts` → 백엔드 프록시)에서 받는다.
  * 상단에 breadcrumb 이 없는 것도 시안 그대로다(`h1.page-title` + `p.page-sub` + `TopbarActions`).
+ * 이 화면의 상단에는 `AI 대화 시작하기` 버튼을 그리지 않는다(새 대화는 우측 `새 대화` 버튼).
  *
  * 구조: `.ai-row` 2단 그리드 = 좌측 `.chat-card`(`.chat-scroll` + `.chat-input`) + 우측 `.ai-side`.
  *
@@ -622,9 +625,27 @@ export default function AiAssistantPage() {
         // 🔴 단, **새 대화로 리셋된 뒤**라면 되돌리지 않는다 — 사용자가 방금 비운 입력창에 옛 문장이
         //    되살아나고, 비운 대화에 남의 실패 안내가 뜬다. 명시적 리셋 의도가 복원보다 우선한다.
         if (chatEpochRef.current !== epoch) return
-        setInput(text)
+        /*
+         * `AGENT_ANSWER_PENDING`(504)는 서버가 질문을 **이미 받았다**는 뜻이다.
+         *    🔴 입력글을 되돌리지 않는다 — 되돌리면 같은 질문을 다시 보내기 쉽고 그게 곧 중복 적재다.
+         *    질문은 낙관적 말풍선으로 이미 화면에 있다.
+         */
+        const pendingSid = agentPendingSessionId(e)
+        if (pendingSid == null) setInput(text)
+        // 목록은 다시 받는다 — 새 대화면 서버에는 그 세션이 생겼다.
+        if (pendingSid != null) setListReloadKey((k) => k + 1)
         // 실패 안내는 **보낸 그 대화에서만** 띄운다(다른 대화에 남의 실패가 따라다니면 안 된다).
         if (selectedSessionRef.current !== target) return
+        /*
+         * 새 대화였으면 응답의 `sessionId` 를 지금 대화로 삼는다(성공 분기와 같은 방식).
+         *    그래야 `대화 새로고침` 이 그 대화를 연다. 🔴 표식(`justCreatedSessionRef`)을 **먼저** 심어 이번 1회
+         *    상세 조회를 건너뛴다 — 건너뛰지 않으면 조회 effect 가 실패 안내를 지운다.
+         */
+        if (pendingSid != null && target == null && selectedSessionRef.current == null) {
+          justCreatedSessionRef.current = pendingSid
+          selectedSessionRef.current = pendingSid
+          setSelectedSessionId(pendingSid)
+        }
         setSendFailed(true)
         setSendErrorCode(agentErrorCode(e))
       })
@@ -747,7 +768,7 @@ export default function AiAssistantPage() {
           <h1 className="page-title">AI 어시스턴트</h1>
           <p className="page-sub">sLLM 기반 — RAG 정책 문서·조례 검색</p>
         </div>
-        <TopbarActions />
+        <TopbarActions hideAiButton />
       </header>
 
       <div className="content content--ai">
@@ -771,6 +792,7 @@ export default function AiAssistantPage() {
               /* 새 대화는 첫 전송 응답의 세션 ID 가 `selectedSessionId` 가 된 뒤부터 저장이 열린다. */
               sessionId={selectedSessionId}
               onPreview={previewState.openHtml}
+              onDownload={exportAiReport}
               onReportSaved={handleReportSaved}
               pendingExpired={pendingExpired}
               onReloadPending={reloadPendingReports}

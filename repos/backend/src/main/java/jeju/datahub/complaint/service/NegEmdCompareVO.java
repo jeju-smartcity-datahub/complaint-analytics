@@ -6,9 +6,9 @@ package jeju.datahub.complaint.service;
  *
  * <h2>결정</h2>
  * <ul>
- *   <li>{@link #rank} — 1-base. {@code negativeRatio} DESC, {@code emdCd} ASC
- *       tie-breaker (결정적, 2026-09-04 갱신). 이전엔 negCnt DESC 였으나
- *       "부정 비율 순" 정의와 정합.</li>
+ *   <li>{@link #rank} — 1-base. {@code negativeRatio} DESC, {@code negativeCount} DESC,
+ *       {@code emdCd} ASC tie-breaker (결정적, 2026-09-04 갱신 · 2026-11-25 부정 건수 동률 기준 추가).
+ *       이전엔 negCnt DESC 였으나 "부정 비율 순" 정의와 정합.</li>
  *   <li>{@link #negativeCount} — 현재 기간 {@code aprs_cd='NEGATIVE'} 건수.
  *       §7 의 cvlcptCnt 와 다른 의미.</li>
  *   <li>{@link #totalCount} — 그 zone 의 감성 분석 완료된 전체 distinct 민원
