@@ -47,6 +47,12 @@ const AGENT_ERROR_TEXT: Record<AgentErrorCode, string> = {
    * 또 도구 호출이 왔다. 다시 보내도 같은 결과라 재시도·재로그인 대신 관리자 확인으로 보낸다.
    */
   AGENT_TOOL_CALL_UNRESOLVED: 'AI 가 처리할 수 없는 작업을 요청했습니다. 관리자에게 문의하세요.',
+  /*
+   * 504 — 서버가 질문을 **받았고** 답을 만드는 중인데 상한(240s)까지 끝나지 않았다(또는 받았는지
+   * 확인조차 못 했다). 🔴 다시 보내면 같은 질문이 대화에 쌓이므로 `다시 보내기` 를 유도하지 않는다 —
+   * 버튼은 전송 실패 화면의 `대화 새로고침`(서버 이력 재조회)이다.
+   */
+  AGENT_ANSWER_PENDING: '답변을 준비 중입니다. 잠시 후 대화를 새로고침해 주세요.',
 }
 
 /**
@@ -63,6 +69,8 @@ const NO_RETRY_CODES: readonly AgentErrorCode[] = [
   /* 다시 보내도 같은 도구 호출이 온다(서버의 자동 거절은 1회뿐). */
   'AGENT_TOOL_CALL_UNRESOLVED',
   /*
+   * 🔴 `AGENT_ANSWER_PENDING` 도 **넣지 않는다** — 같은 이유다. 이 코드는 전송 실패 화면에만 오고,
+   *    거기 버튼은 `대화 새로고침`이라 눌러 볼 값이 있다(답이 나왔으면 그때 보인다).
    * 🔴 `AGENT_NO_ANSWER` 는 **여기에 넣지 않는다**. 전송 실패 화면이 이 코드에 다는 버튼은
    *    `다시 보내기` 가 아니라 **`대화 새로고침`**(`retryLabel` prop)이라, 눌러 볼 값이 있다 —
    *    서버 이력을 다시 읽어 `user` 턴이 실제로 쌓였는지 보여 준다.
@@ -90,7 +98,7 @@ const RELOGIN_CODES: readonly AgentErrorCode[] = ['AGENT_TOKEN_UNAVAILABLE', 'AG
  *    않도록 **옵셔널 + 기본값**이다.
  *
  * @param headline   무엇을 못 불러왔는지 (좌·우가 다르다)
- * @param code       `agentErrorCode()` 판정 결과. 아는 7종이 아니면 `null` → 재시도 버튼
+ * @param code       `agentErrorCode()` 판정 결과. 아는 9종이 아니면 `null` → 재시도 버튼
  * @param onRetry    재시도 동작. 붙이지 않는 코드면 호출되지 않는다
  * @param retryLabel 재시도 버튼 문구 (기본 `다시 시도`)
  */

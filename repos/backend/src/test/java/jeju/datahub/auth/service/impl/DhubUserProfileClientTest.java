@@ -76,7 +76,7 @@ class DhubUserProfileClientTest {
 
     private static ClientRegistration registration(String issuer) {
         return ClientRegistration.withRegistrationId("dhub2")
-                .clientId("oidc-test-innopam")
+                .clientId("test-client-id")
                 .clientSecret("test-secret")
                 .authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE)
                 .redirectUri("http://localhost:5173")
@@ -201,5 +201,82 @@ class DhubUserProfileClientTest {
 
         assertThat(claims).containsEntry("type", "manager");
         f.server().verify();
+    }
+
+    // ------------------------------------------------------------------ injectTypeAndDept (비밀번호 로그인)
+
+    private static Map<String, Object> userinfoClaims() {
+        Map<String, Object> claims = new HashMap<>();
+        claims.put("sub", "user.6f8f1f4c");
+        claims.put("groups", java.util.List.of("from-userinfo"));
+        return claims;
+    }
+
+    @Test
+    @DisplayName("/me 의 groups 가 있으면 userinfo groups 를 덮어쓰고 type 도 함께 넣는다 (호출 1회)")
+    void injectTypeAndDept_meGroupsWin() {
+        Fixture f = fixture(props());
+        f.server().expect(requestTo(ME_URL))
+                .andRespond(withSuccess("{\"type\":\"manager\",\"groups\":[\"innopam-group2\"]}",
+                        MediaType.APPLICATION_JSON));
+        Map<String, Object> claims = userinfoClaims();
+
+        f.client().injectTypeAndDept(claims, TOKEN);
+
+        assertThat(claims).containsEntry("type", "manager")
+                .containsEntry("groups", java.util.List.of("innopam-group2"));
+        f.server().verify();
+    }
+
+    @Test
+    @DisplayName("/me 의 groups 가 [] 면 그대로 [] 다 — 명시적 무소속(sync 가 dept_cd=NULL)")
+    void injectTypeAndDept_emptyGroupsIsAValue() {
+        Fixture f = fixture(props());
+        f.server().expect(requestTo(ME_URL)).andRespond(withSuccess(ME_BODY, MediaType.APPLICATION_JSON));
+        Map<String, Object> claims = userinfoClaims();
+
+        f.client().injectTypeAndDept(claims, TOKEN);
+
+        assertThat(claims).containsEntry("groups", java.util.List.of());
+    }
+
+    @Test
+    @DisplayName("/me 에 groups 가 없으면 userinfo groups 를 그대로 둔다")
+    void injectTypeAndDept_missingGroupsKeepsUserinfo() {
+        Fixture f = fixture(props());
+        f.server().expect(requestTo(ME_URL))
+                .andRespond(withSuccess("{\"type\":\"manager\"}", MediaType.APPLICATION_JSON));
+        Map<String, Object> claims = userinfoClaims();
+
+        f.client().injectTypeAndDept(claims, TOKEN);
+
+        assertThat(claims).containsEntry("type", "manager")
+                .containsEntry("groups", java.util.List.of("from-userinfo"));
+    }
+
+    @Test
+    @DisplayName("/me 401 이면 type·groups 모두 손대지 않는다 (예외 없음)")
+    void injectTypeAndDept_unauthorizedKeepsUserinfo() {
+        Fixture f = fixture(props());
+        f.server().expect(requestTo(ME_URL)).andRespond(withStatus(HttpStatus.UNAUTHORIZED));
+        Map<String, Object> claims = userinfoClaims();
+
+        f.client().injectTypeAndDept(claims, TOKEN);
+
+        assertThat(claims).doesNotContainKey("type").containsEntry("groups", java.util.List.of("from-userinfo"));
+    }
+
+    @Test
+    @DisplayName("/me groups 가 객체 배열이면 쓰지 않는다 — toString 이 부서코드로 등재되는 것을 막는다")
+    void injectTypeAndDept_objectGroupsRejected() {
+        Fixture f = fixture(props());
+        f.server().expect(requestTo(ME_URL))
+                .andRespond(withSuccess("{\"groups\":[{\"id\":\"g1\",\"name\":\"innopam\"}]}",
+                        MediaType.APPLICATION_JSON));
+        Map<String, Object> claims = userinfoClaims();
+
+        f.client().injectTypeAndDept(claims, TOKEN);
+
+        assertThat(claims).containsEntry("groups", java.util.List.of("from-userinfo"));
     }
 }

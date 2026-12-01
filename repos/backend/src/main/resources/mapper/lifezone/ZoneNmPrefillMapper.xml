@@ -4,17 +4,24 @@
 <mapper namespace="jeju.datahub.lifezone.service.impl.ZoneNmPrefillMapper">
 
     <!-- ======================================================================
-         구역명 캐시 미리 채우기 대상 격자.
+         구역명 캐시 미리 채우기 대상 격자 (전 격자).
 
-         대상 = 격자크기 gridSz 의 floor(x/gridSz)·floor(y/gridSz)(EPSG:5179) 셀 중
-                민원(유형 '99' 제외) 또는 공영주차장 좌표가 1개 이상 떨어지는 셀.
+         대상 = parking.tb_grid 의 격자크기 gridSz 전 격자
+                ∪ 민원(유형 '99' 제외)·공영주차장 좌표가 떨어지는 셀(격자 표 밖 가장자리 방어).
+         · 셀 위치 = floor(x/gridSz)·floor(y/gridSz)(EPSG:5179). 격자 표에서는 **위치만** 가져온다 —
+           🔴 tb_grid.ctr_lat/ctr_lot 을 키로 쓰지 않는다(실측 약 1% 가 소수 5자리 반올림에서 조회 키와 갈린다).
+           격자 표 중심을 5179 로 옮겨 floor 하면 셀 안 50m 여유라 위치가 안정적으로 나온다.
+         · tb_grid 는 시군구 경계에 걸친 격자가 시군구마다 한 행이라(PK 에 sgg_cd) DISTINCT 로 접는다.
          · 좌표 유효범위 lat 33.10~33.65 · lot 126.10~127.00 은 수급·혼잡도 매퍼와 같다.
          · 혼잡도 탭이 공급(주차장) 기준 격자를 쓰므로 주차장 좌표를 함께 넣는다.
          · 🔴 중심 좌표 식은 LifezoneSupplyMapper.xml 의 ctr_lat / ctr_lot 과 **같아야 한다**
            (round(…, 7)) — 갈리면 미리 채운 캐시 키가 조회 시 키와 어긋나 아무도 쓰지 않는 행이 된다.
          · 캐시 키 = 중심 좌표 소수 5자리 반올림(ZoneNameResolver.key — HALF_UP. numeric round 와 같다).
-         · emd_nm 은 resolver 의 POI 검색어·폴백 문구 재료 — 셀 안 점(민원+주차장)의 최빈 emd_cd 이름.
-           동점이면 코드 오름차순(수급 매퍼와 같은 규칙).
+         · 순서 = 점 많은 셀부터(점 없는 셀은 0 — 맨 뒤). 화면에 보이는 셀이 먼저 찬다.
+         · emd_nm 은 resolver 의 POI 검색어·폴백 문구 재료 — 셀 안 점(민원+주차장)의 최빈 emd_cd 이름
+           (동점이면 코드 오름차순 — 수급 매퍼와 같은 규칙). 점이 없는 셀은 중심이 들어가는
+           tb_admdst 경계로 정하고, 바다처럼 어디에도 안 들어가면 **가장 가까운** 행정동이다
+           (LifezoneAnalysisMapper 의 셀 읍면동과 같은 규칙 · selectTargets 에서만 — 건수 쿼리는 이름이 필요 없다).
          모든 파라미터는 #{} 바인딩이다(${} 미사용).
          ====================================================================== -->
 
@@ -31,13 +38,26 @@
             FROM parking.tb_pblpklt
            WHERE lat BETWEEN 33.10 AND 33.65
              AND lot BETWEEN 126.10 AND 127.00
-        ), cells AS (
+        ), pt_cells AS (
           SELECT floor(ST_X(g5) / #{gridSz}::float8)::bigint AS gx,
                  floor(ST_Y(g5) / #{gridSz}::float8)::bigint AS gy,
                  count(*)::int AS pt_cnt,
                  mode() WITHIN GROUP (ORDER BY emd_cd) AS emd_cd
             FROM pts
            GROUP BY 1, 2
+        ), grid_cells AS (
+          SELECT DISTINCT
+                 floor(ST_X(g.c5) / #{gridSz}::float8)::bigint AS gx,
+                 floor(ST_Y(g.c5) / #{gridSz}::float8)::bigint AS gy
+            FROM (SELECT ST_Transform(ST_SetSRID(ST_MakePoint(ctr_lot::float8, ctr_lat::float8), 4326), 5179) AS c5
+                    FROM parking.tb_grid
+                   WHERE grid_sz = #{gridSz}) g
+        ), cells AS (
+          SELECT gx, gy,
+                 coalesce(p.pt_cnt, 0) AS pt_cnt,
+                 p.emd_cd
+            FROM grid_cells
+            FULL JOIN pt_cells p USING (gx, gy)
         ), ctr AS (
           SELECT c.gx, c.gy, c.pt_cnt, c.emd_cd,
                  round(ST_Y(ST_Transform(ST_SetSRID(ST_MakePoint(
@@ -61,12 +81,33 @@
     <!-- 남은 대상 중 점 많은 셀부터 limit 개 (많이 보이는 격자부터 채운다) -->
     <select id="selectTargets" resultType="jeju.datahub.lifezone.service.impl.ZoneNmPrefillTargetRow">
         <include refid="targetCells"/>
-        SELECT ctr.gx, ctr.gy, ctr.ctr_lat, ctr.ctr_lot, ad.emd_nm
-          FROM ctr
-          LEFT JOIN parking.tb_admdst ad ON ad.emd_cd = ctr.emd_cd
-         WHERE <include refid="notCached"/>
-         ORDER BY ctr.pt_cnt DESC, ctr.gx, ctr.gy
-         LIMIT #{limit}
+        , picked AS (
+          SELECT ctr.*
+            FROM ctr
+           WHERE <include refid="notCached"/>
+           ORDER BY ctr.pt_cnt DESC, ctr.gx, ctr.gy
+           LIMIT #{limit}
+        )
+        SELECT picked.gx, picked.gy, picked.ctr_lat, picked.ctr_lot,
+               coalesce(ad.emd_nm, geo.emd_nm, nr.emd_nm) AS emd_nm
+          FROM picked
+          LEFT JOIN parking.tb_admdst ad ON ad.emd_cd = picked.emd_cd
+          LEFT JOIN LATERAL (
+                SELECT a.emd_nm
+                  FROM parking.tb_admdst a
+                 WHERE picked.emd_cd IS NULL
+                   AND ST_Contains(a.bndry_geom,
+                                   ST_SetSRID(ST_MakePoint(picked.ctr_lot::float8, picked.ctr_lat::float8), 4326))
+                 ORDER BY a.emd_cd
+                 LIMIT 1) geo ON true
+          LEFT JOIN LATERAL (                          <!-- 어디에도 안 들어가는(바다) 셀만 최근접 -->
+                SELECT a.emd_nm
+                  FROM parking.tb_admdst a
+                 WHERE picked.emd_cd IS NULL AND geo.emd_nm IS NULL
+                 ORDER BY a.bndry_geom &lt;-&gt; ST_SetSRID(ST_MakePoint(picked.ctr_lot::float8, picked.ctr_lat::float8), 4326),
+                          a.emd_cd
+                 LIMIT 1) nr ON true
+         ORDER BY picked.pt_cnt DESC, picked.gx, picked.gy
     </select>
 
     <!-- 대상 격자 수 (캐시 유무 무관) -->

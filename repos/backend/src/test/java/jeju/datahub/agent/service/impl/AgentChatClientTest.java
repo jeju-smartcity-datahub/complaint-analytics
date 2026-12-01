@@ -343,6 +343,8 @@ class AgentChatClientTest {
         assertThat(ex).isNotNull();
         // 🔴 이건 "AI 가 답을 못 만든 것" 이 아니라 "우리가 요청을 잘못 보낸 것" — 고칠 주체가 다르다.
         assertThat(ex.getCode()).isEqualTo(Code.AGENT_BAD_REQUEST);
+        // 재시도 대상이 아니다(우리가 잘못 보냈다 — 다시 보내도 같다).
+        assertThat(ex.getFailureKind()).isEqualTo(jeju.datahub.agent.service.AgentApiException.FailureKind.OTHER);
         assertThat(ex.getCode()).isNotEqualTo(Code.AGENT_NO_ANSWER);
         assertThat(ex.httpStatus()).isEqualTo(400);
         f.server().verify();
@@ -457,7 +459,7 @@ class AgentChatClientTest {
         f.server().expect(ExpectedCount.once(), requestTo(CHAT_URL))
                 .andExpect(method(HttpMethod.POST))
                 .andRespond(withSuccess(chatBodyWithId("chatcmpl-cut", "length",
-                        "html_report_start_7b1d8f43-6a92-4c3f-a5e7-9d20e4b8610c\n<html><body><h1>잘린"),
+                        "<html><body><h1>잘린"),
                         MediaType.APPLICATION_JSON));
 
         AiMessageVO vo = f.client().sendMessage(TOKEN, SESSION_ID, QUESTION);
@@ -478,7 +480,7 @@ class AgentChatClientTest {
         f.server().expect(ExpectedCount.once(), requestTo(CHAT_URL))
                 .andExpect(method(HttpMethod.POST))
                 .andRespond(withSuccess(chatBodyWithId("chatcmpl-p", "stop",
-                        "앞 텍스트\nhtml_report_start_7b1d8f43-6a92-4c3f-a5e7-9d20e4b8610c\n<h1>생성 중"),
+                        "앞 텍스트\n<!DOCTYPE html><html><body><h1>생성 중"),
                         EVENT_STREAM));
 
         AiMessageVO vo = f.client().sendMessage(TOKEN, SESSION_ID, QUESTION);

@@ -23,8 +23,8 @@ class AuthDiagLogTest {
         return new PlainJWT(new JWTClaimsSet.Builder()
                 .issuer("https://manager.example.test")
                 .subject("user-1")
-                .audience(List.of("oidc-test-innopam"))
-                .claim("azp", "oidc-test-innopam")
+                .audience(List.of("test-client-id"))
+                .claim("azp", "test-client-id")
                 .claim("scope", "openid profile email")
                 .claim("email", "secret@example.test")          // 뽑지 않아야 하는 claim
                 .issueTime(Date.from(Instant.parse("2026-11-15T00:00:00Z")))
@@ -50,11 +50,11 @@ class AuthDiagLogTest {
         Map<String, Object> claims = AuthDiagLog.tokenClaims(jwt());
         assertThat(claims).containsEntry("iss", "https://manager.example.test")
                 .containsEntry("sub", "user-1")
-                .containsEntry("azp", "oidc-test-innopam")
+                .containsEntry("azp", "test-client-id")
                 .containsEntry("exp", "2026-11-15T00:15:00Z")
                 .containsEntry("iat", "2026-11-15T00:00:00Z")
                 .doesNotContainKey("email");
-        assertThat(claims.get("aud")).isEqualTo(List.of("oidc-test-innopam"));
+        assertThat(claims.get("aud")).isEqualTo(List.of("test-client-id"));
     }
 
     @Test

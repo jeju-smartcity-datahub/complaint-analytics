@@ -85,7 +85,7 @@ class PkltSftyChckItemWriterTest {
     }
 
     private PkltSftyChckRow row(String rslt, String rmrk) {
-        return new PkltSftyChckRow(pkltId, YMD, "H1", "REGULAR", rslt, rmrk);
+        return new PkltSftyChckRow(pkltId, "H1", rslt, rmrk, "{\"chck_ymd\":20260301,\"sfty_chck_type_cd\":\"PRECISION\"}");
     }
 
     private void write(PkltSftyChckRow... rows) {
@@ -94,13 +94,14 @@ class PkltSftyChckItemWriterTest {
 
     private List<Map<String, Object>> rows() {
         return jdbc.queryForList("""
-                SELECT chck_ymd, chck_prd_cd, sfty_chck_type_cd, sfty_chck_rslt_cd, rmrk_cn, rgtr_id, reg_dt
+                SELECT chck_ymd, chck_prd_cd, sfty_chck_type_cd, sfty_chck_rslt_cd, rmrk_cn, rgtr_id, reg_dt,
+                       to_char(load_dt, 'YYYYMMDD') AS load_ymd, src_json->>'sfty_chck_type_cd' AS source_type
                   FROM parking.tb_pklt_sfty_chck WHERE pklt_id = ? ORDER BY sfty_chck_id
                 """, pkltId);
     }
 
     @Test
-    @DisplayName("① 신규 행은 rgtr_id=BATCH · reg_dt=now() 로 들어가고 chck_ymd 는 CHAR(8) 그대로다")
+    @DisplayName("신규 행을 수집일의 정기점검으로 저장하고 원천 유형은 보존한다")
     void insertsNewRowAsBatch() {
         LocalDateTime before = jdbc.queryForObject("SELECT now()::timestamp", LocalDateTime.class);
 
@@ -109,7 +110,8 @@ class PkltSftyChckItemWriterTest {
         List<Map<String, Object>> rows = rows();
         assertThat(rows).hasSize(1);
         Map<String, Object> r = rows.get(0);
-        assertThat(r.get("chck_ymd")).isEqualTo(YMD);
+        assertThat(r.get("chck_ymd")).isEqualTo(r.get("load_ymd"));
+        assertThat(r.get("source_type")).isEqualTo("PRECISION");
         assertThat(r.get("chck_prd_cd")).isEqualTo("H1");
         assertThat(r.get("sfty_chck_type_cd")).isEqualTo("REGULAR");
         assertThat(r.get("sfty_chck_rslt_cd")).isEqualTo("A");
@@ -122,7 +124,7 @@ class PkltSftyChckItemWriterTest {
     @DisplayName("동일 점검일도 새 행으로 추가하고 이전 관측을 유지한다")
     void rerunAppendsAndKeepsPreviousObservation() {
         write(row("A", "첫 적재"));
-        write(new PkltSftyChckRow(pkltId, YMD, "H2", "REGULAR", "C", null));
+        write(new PkltSftyChckRow(pkltId, "H2", "C", null, null));
         assertThat(rows()).hasSize(2);
         assertThat(rows().get(0)).containsEntry("sfty_chck_rslt_cd", "A").containsEntry("rmrk_cn", "첫 적재");
         assertThat(rows().get(1)).containsEntry("sfty_chck_rslt_cd", "C").containsEntry("chck_prd_cd", "H2");

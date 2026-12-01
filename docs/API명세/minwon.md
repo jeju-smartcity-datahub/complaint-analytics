@@ -90,7 +90,7 @@ curl -b 'JSESSIONID={세션ID}' \
 | `emdCompare[].topTypeRatio` | Double | 불가 | 최다 유형 건수 ÷ `cvlcptCnt`(0.0~1.0) |
 | `emdCompare[].deltaPctInferred` | Boolean | 불가 | 직전 건수가 0이라 분모를 1로 계산했으면 `true` |
 | `emdCompare[].prevCnt` | Long | 불가 | 직전 동일 길이 기간 민원 건수 |
-| `negEmdCompare[]` | Array | 불가 | 현재 기간 부정 민원이 1건 이상인 읍면동. `negativeRatio` 내림차순, 동률이면 `emdCd` 오름차순 |
+| `negEmdCompare[]` | Array | 불가 | 현재 기간 부정 민원이 1건 이상인 읍면동. `negativeRatio` 내림차순, 동률이면 `negativeCount` 내림차순, 그다음 `emdCd` 오름차순 |
 | `negEmdCompare[].rank` | Integer | 불가 | 1부터 연속하는 순번 |
 | `negEmdCompare[].emdCd` | String | 불가 | 읍면동코드 |
 | `negEmdCompare[].emdNm` | String | 가능 | 읍면동명. 행정구역에 없으면 `null` |
@@ -254,7 +254,7 @@ curl -X POST http://localhost:8180/api/complaints/reports \
 | `emdCompare[].topTypeRatio` | Double | 불가 | 최다 유형 건수 ÷ `cvlcptCnt`(0.0~1.0) |
 | `emdCompare[].deltaPctInferred` | Boolean | 불가 | 직전 건수가 0이라 분모를 1로 계산했으면 `true` |
 | `emdCompare[].prevCnt` | Long | 불가 | 직전 기간 민원 건수 |
-| `negEmdCompare[]` | Array | 불가 | 현재 기간 부정 민원이 1건 이상인 읍면동. `negativeRatio` 내림차순, 동률이면 `emdCd` 오름차순 |
+| `negEmdCompare[]` | Array | 불가 | 현재 기간 부정 민원이 1건 이상인 읍면동. `negativeRatio` 내림차순, 동률이면 `negativeCount` 내림차순, 그다음 `emdCd` 오름차순 |
 | `negEmdCompare[].rank` | Integer | 불가 | 1부터 연속하는 순번 |
 | `negEmdCompare[].emdCd` | String | 불가 | 읍면동코드 |
 | `negEmdCompare[].emdNm` | String | 가능 | 읍면동명. 행정구역에 없으면 `null` |

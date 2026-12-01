@@ -273,8 +273,9 @@
          * 별도 FILTER 로 zone 전체 카운트 집계 → NULLIF 로 ratio 계산 (전체=0 이면 NULL → 서비스 0.0).
          * LEFT JOIN TB_ADMDST 로 emd_nm.
          * HAVING negativeCount > 0 — 부정 0건 zone 은 카드에서 빠진다 (§8 정의).
-         * ORDER BY negativeRatio DESC, emd_cd ASC — 정의("부정 비율 순").
+         * ORDER BY negativeRatio DESC, negativeCount DESC, emd_cd ASC — 정의("부정 비율 순").
          *   이전 negCnt DESC 였으나 정합을 위해 변경 (2026-09-04 갱신).
+         *   2026-11-25 사용자 요청 — 비율 동률이면 부정 민원 많은 순을 읍면동코드 앞에 둔다.
          * filters 적용 — §3 KPI 와 동일하게 (sggCd / emdCd / cvlcptTypeCd + cvlcpt_type_cd&lt;&gt;'99').
 
          ── 집계 기준 연혁 ──
@@ -326,6 +327,7 @@
                                                   AND c.ocrn_dt::date BETWEEN #{param1} AND #{param2}) &gt; 0
         ORDER BY
             negativeRatio DESC NULLS LAST,
+            negativeCount DESC,
             c.emd_cd ASC
     </select>
 

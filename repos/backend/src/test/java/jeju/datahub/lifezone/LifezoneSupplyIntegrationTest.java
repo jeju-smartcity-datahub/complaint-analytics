@@ -167,7 +167,7 @@ class LifezoneSupplyIntegrationTest {
                     originalStng.put(rs.getString(1), rs.getBigDecimal(2));
                 });
         assertThat(originalStng.keySet())
-                .as("수급 설정 5행(마이그레이션 91)이 없다 — ./local.sh infra 로 마이그레이션을 적용하라")
+                .as("수급 설정 5행(마이그레이션 91)이 없다 — docs/설치가이드.md 1장대로 DB 를 초기화해 마이그레이션을 적용하라")
                 .contains(VRBL_MIN).contains(VRBL_BNDRYS);
         minMnthAvgCvlcpt = originalStng.get(VRBL_MIN).intValueExact();
         bndrys = new int[VRBL_BNDRYS.length];

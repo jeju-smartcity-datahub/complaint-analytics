@@ -19,7 +19,7 @@ import {
   type RegionItem,
   type TrendResponse,
 } from '../api/dashboard'
-import { daysUntilYesterday, toYmd, validateRange } from '../lib/dateRange'
+import { DEFAULT_COMPLAINT_RANGE, validateRange } from '../lib/dateRange'
 import SrLabel from '../components/common/SrLabel'
 
 /* ──────────────────────────────────────────────────────────
@@ -49,9 +49,6 @@ const REGIONS = [
   { value: '50110', label: '제주시', sggNm: '제주시' },
   { value: '50130', label: '서귀포시', sggNm: '서귀포시' },
 ] as const
-
-/** 조회단위 → [시작일 며칠 전, 종료일 며칠 전]. 백엔드 DashboardUnit 과 같은 값이어야 한다. */
-const UNIT_DAYS: Record<Unit, [number, number]> = { 어제: [1, 1], 주간: [6, 0], 월간: [29, 0] }
 
 /** 조회단위 → 읍면동 순위 카드의 증감 비교 기준(시안 `전일대비`·`전주대비`·`전월대비`). 기간 선택은 `전기`. */
 const UNIT_COMPARE: Record<Unit, '전일' | '전주' | '전월'> = { 어제: '전일', 주간: '전주', 월간: '전월' }
@@ -102,11 +99,11 @@ function DsSelect({ className, children, ...rest }: SelectHTMLAttributes<HTMLSel
 }
 
 export default function DashboardPage() {
-  const [unit, setUnit] = useState<Unit>('어제')
+  const [unit, setUnit] = useState<Unit>('월간')
   const [dateOpen, setDateOpen] = useState(false)
-  const [range, setRange] = useState<{ from: string; to: string } | null>(null)
-  // 기본 구간은 어제까지 30일(월간과 같은 구간). 날짜를 소스에 박지 않는다.
-  const [{ from: defFrom, to: defTo }] = useState(() => daysUntilYesterday(30))
+  // 진입 시 기간은 고정 구간(`DEFAULT_COMPLAINT_RANGE`). 조회 단위를 누르면 상대 구간으로 돌아간다.
+  const [range, setRange] = useState<{ from: string; to: string } | null>(() => ({ ...DEFAULT_COMPLAINT_RANGE }))
+  const { from: defFrom, to: defTo } = DEFAULT_COMPLAINT_RANGE
   const [from, setFrom] = useState(defFrom)
   const [to, setTo] = useState(defTo)
 
@@ -210,31 +207,22 @@ export default function DashboardPage() {
   }
 
   /**
-   * 집중구역 화면 딥링크 — 지금 대시보드에 적용된 **기간 + 행정구역**을 그대로 물려준다.
+   * 집중구역 화면 딥링크 — **`최근3개월` 세그먼트 + 행정구역**으로 열고 바로 조회한다(`run=1`).
    *
-   * 🔴 기간의 출처는 `trend.startDt`/`endDt` 다 — **서버가 실제로 적용한 구간**이라야 화면에 보이는
-   * 추이와 집중구역 결과가 같은 구간을 가리킨다. 추이 조회가 실패해 `trend === null` 이면
-   * 그때만 `range`(직접 지정) → `UNIT_DAYS[unit]`(조회단위) 순으로 프론트가 계산해 폴백한다.
+   * 2026-11-19 — 종전에는 대시보드 기간(추이 `startDt`/`endDt`)을 `from`/`to` 로 넘겼지만, 카드가
+   * `최근 3개월 기준`(백엔드 `[오늘 - 3개월, 오늘]`)이 되면서 카드와 같은 구간으로 열도록 `period=3` 을 보낸다
+   * (사용자 요청). 대시보드 조회단위·직접 지정 기간은 이 링크에 반영되지 않는다.
    *
    * ⚠️ 민원유형·위험단계는 넘기지 않는다 — `/api/analysis/hotspot` 이 받지 않는 파라미터다.
    */
   const gisHref = useMemo(() => {
-    const daysAgo = (days: number) => {
-      const d = new Date()
-      d.setDate(d.getDate() - days)
-      return toYmd(d)
-    }
-    const [startBack, endBack] = UNIT_DAYS[unit]
-    const linkFrom = trend?.startDt ?? range?.from ?? daysAgo(startBack)
-    const linkTo = trend?.endDt ?? range?.to ?? daysAgo(endBack)
-
-    const qs = new URLSearchParams({ from: linkFrom, to: linkTo })
+    const qs = new URLSearchParams({ period: '3' })
     // `전체`(빈 sggNm)면 파라미터 자체를 생략한다 — 빈 값을 보내면 받는 쪽이 `전체` 와 구분하지 못한다.
     const sggNm = REGIONS.find((r) => r.value === region)?.sggNm ?? ''
     if (sggNm) qs.set('sggNm', sggNm)
     qs.set('run', '1')
     return `/analysis/hotspot?${qs.toString()}`
-  }, [trend, range, unit, region])
+  }, [region])
 
   return (
     <>
@@ -376,8 +364,8 @@ export default function DashboardPage() {
             // 민원유형 필터를 걷어 고를 값이 없다. 항상 전체 유형이다.
             typeLabel="전체 유형"
           />
-          {/* 목록도 행정구역 필터를 탄다(`sggCd`). 기간만 조회단위와 무관한 1개월
-              고정이며, 기준일은 최신 민원 발생일이다. 링크는 기간까지 포함한 현재 필터를 탄다. */}
+          {/* 목록도 행정구역 필터를 탄다(`sggCd`). 기간만 조회단위와 무관한 3개월
+              고정이며, 구간은 집중구역 메뉴의 `최근3개월` 과 같다(오늘 기준). 링크도 `최근3개월` + 현재 행정구역으로 연다. */}
           <HotspotRanking gisHref={gisHref} sggCd={region} />
         </section>
 

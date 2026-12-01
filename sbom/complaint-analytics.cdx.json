@@ -2,9 +2,9 @@
   "bomFormat": "CycloneDX",
   "specVersion": "1.6",
   "serialNumber": "urn:uuid:bb69f212-2021-420c-96d7-e65e93bc0e13",
-  "version": 1,
+  "version": 2,
   "metadata": {
-    "timestamp": "2026-11-18T03:09:29.145Z",
+    "timestamp": "2026-12-01T06:12:50.000Z",
     "tools": {
       "components": [
         {
@@ -2716,6 +2716,27 @@
     },
     {
       "type": "library",
+      "bom-ref": "pkg:npm/wanted-sans@1.0.3",
+      "name": "wanted-sans",
+      "version": "1.0.3",
+      "scope": "required",
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "614fa641124c73def3306166c458cebe376b1791e2db36a073af5b34ff67fff8bbec395ff405867f389959829d850ccf2b9b70f9ed221dc8cbad95c36adc514d"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "OFL-1.1"
+          }
+        }
+      ],
+      "purl": "pkg:npm/wanted-sans@1.0.3"
+    },
+    {
+      "type": "library",
       "bom-ref": "pkg:npm/simpleheat@0.4.0",
       "name": "simpleheat",
       "version": "0.4.0",
@@ -5054,6 +5075,27 @@
         }
       ],
       "purl": "pkg:npm/react@18.3.1"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/pretendard@1.3.9",
+      "name": "pretendard",
+      "version": "1.3.9",
+      "scope": "required",
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "3da400003c8b639bf89181709294891db492608922ae263fd715f0ef94caa19f54410a9e53eb6f3f4e724dd6405a26e2218a28f192ad46ff0f33bc3421acb04b"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "OFL-1.1"
+          }
+        }
+      ],
+      "purl": "pkg:npm/pretendard@1.3.9"
     },
     {
       "type": "library",
@@ -10080,13 +10122,15 @@
         "pkg:npm/jspdf@4.2.1",
         "pkg:npm/leaflet.markercluster@1.5.3",
         "pkg:npm/leaflet@1.9.4",
+        "pkg:npm/pretendard@1.3.9",
         "pkg:npm/react-dom@18.3.1",
         "pkg:npm/react-markdown@10.1.0",
         "pkg:npm/react-router-dom@6.30.4",
         "pkg:npm/react@18.3.1",
         "pkg:npm/rehype-sanitize@6.0.0",
         "pkg:npm/remark-gfm@4.0.1",
-        "pkg:npm/simpleheat@0.4.0"
+        "pkg:npm/simpleheat@0.4.0",
+        "pkg:npm/wanted-sans@1.0.3"
       ]
     },
     {
@@ -10887,6 +10931,10 @@
     },
     {
       "ref": "pkg:maven/org.springframework.retry/spring-retry@2.0.12?type=jar",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/wanted-sans@1.0.3",
       "dependsOn": []
     },
     {
@@ -11702,6 +11750,10 @@
       "dependsOn": [
         "pkg:npm/loose-envify@1.4.0"
       ]
+    },
+    {
+      "ref": "pkg:npm/pretendard@1.3.9",
+      "dependsOn": []
     },
     {
       "ref": "pkg:npm/leaflet.markercluster@1.5.3",

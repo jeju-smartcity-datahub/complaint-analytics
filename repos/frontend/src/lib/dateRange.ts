@@ -38,6 +38,16 @@ export function recentDays(daysBack: number): { from: string; to: string } {
 }
 
 /**
+ * 민원현황·대시보드의 진입 시 기간(사용자 요청 고정 구간).
+ * 진입하자마자 이 기간이 적용되어 조회되고, 기간 선택 팝오버의 기본값도 이 값이다.
+ * 조회 단위(어제/주간/월간)를 누르면 종전대로 상대 구간으로 돌아간다.
+ */
+export const DEFAULT_COMPLAINT_RANGE: Readonly<{ from: string; to: string }> = Object.freeze({
+  from: '2026-09-01',
+  to: '2026-09-30',
+})
+
+/**
  * 어제까지 N일. `days=30` → [오늘-30, 오늘-1].
  * 민원은 매일 02:00 에 전날분을 수집해 오늘 칸이 거의 비므로, 민원현황·대시보드의 기본 구간은 어제까지다
  * (백엔드 `ComplaintUnit`·`DashboardUnit` 의 월간과 같은 구간).
@@ -47,6 +57,27 @@ export function daysUntilYesterday(days: number): { from: string; to: string } {
   end.setDate(end.getDate() - 1)
   const start = new Date(end)
   start.setDate(start.getDate() - (days - 1))
+  return { from: toYmd(start), to: toYmd(end) }
+}
+
+/**
+ * 어제 기준 최근 N개월. `months=1`(어제 11/22) → [10/22, 11/22].
+ * 🔴 분석 화면의 기간 세그먼트(최근 N개월)는 **어제가 기준일**이다 — 민원은 매일 02:00 에 전날분을 수집해
+ * 오늘 칸이 거의 비므로, 오늘을 끝으로 잡으면 마지막 하루가 항상 덜 찬 채로 분석된다.
+ *
+ * ⚠️ `setMonth(getMonth() - n)` 만 쓰면 **말일에 넘친다** — 3/31 에서 1개월을 빼면 2/31 이 없어
+ * 3/3(윤년이면 3/2)으로 튕긴다. 대상 월의 말일로 clamp 해서 3/31 → 2/28 이 되게 한다
+ * (백엔드 `LocalDate.minusMonths` 와 같은 결과).
+ */
+export function recentMonthsUntilYesterday(months: number): { from: string; to: string } {
+  const end = new Date()
+  end.setDate(end.getDate() - 1)
+  const day = end.getDate()
+  const start = new Date(end)
+  start.setDate(1) // 먼저 1일로 내려 두면 월 이동에서 넘칠 일이 없다
+  start.setMonth(start.getMonth() - months)
+  const lastDayOfStartMonth = new Date(start.getFullYear(), start.getMonth() + 1, 0).getDate()
+  start.setDate(Math.min(day, lastDayOfStartMonth))
   return { from: toYmd(start), to: toYmd(end) }
 }
 

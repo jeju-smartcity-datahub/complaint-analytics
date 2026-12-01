@@ -28,6 +28,7 @@ import { buildPolicySimReportHtml } from '../analysis/policySimReportTemplate'
 import { zoneRcmdtnXlsxTask } from '../analysis/zoneRcmdtnExport'
 import { buildZoneRcmdtnReportHtml } from '../analysis/zoneRcmdtnReportTemplate'
 import { buildAiReportDocHtml } from './aiReportTemplate'
+import { exportDocx, exportPdf } from './reportExport'
 import { buildReportHtml } from './reportTemplate'
 
 /*
@@ -262,6 +263,21 @@ function xlsxDocHtml(x: ReportXlsxDoc): string {
  */
 export function buildAiReportHtml(title: string, html: string): string {
   return buildAiReportDocHtml(title, html)
+}
+
+/** AI 답변 카드에서 내려받을 수 있는 형식. */
+export type AiReportFileFmt = 'PDF' | 'DOCX'
+
+/**
+ * AI 답변 카드의 `PDF`·`DOCX` 내려받기. 두 형식 모두 미리보기와 같은 문서 틀을 쓴다.
+ */
+export async function exportAiReport(
+  fileFmt: AiReportFileFmt,
+  title: string,
+  html: string,
+): Promise<void> {
+  const exportFn = fileFmt === 'PDF' ? exportPdf : exportDocx
+  await exportFn(buildAiReportHtml(title, html), title)
 }
 
 /** 엑셀 데이터(`wbk`)가 없는 구 보고서 안내 — 미리보기 창·목록 다운로드 칸 공용. */

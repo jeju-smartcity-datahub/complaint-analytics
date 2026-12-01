@@ -10,7 +10,7 @@ import lombok.ToString;
 /**
  * AI 답변 속 HTML 보고서 영역 1건.
  *
- * <p>assistant {@code content} 안의 {@code html_report_start_…} ~ {@code html_report_end_…} 영역을
+ * <p>assistant {@code content} 안의 HTML 문서 영역({@code <!DOCTYPE html}/{@code <html} ~ {@code </html>})을
  * 추출기({@code AgentReportExtractor})가 떼어 낸 결과다. 원래 자리는 {@code content} 에
  * 자리표시 {@code [[AI_REPORT:{idx}]]} 로 남는다 — 프론트는 HTML 을 다시 파싱하지 않는다.
  *
@@ -26,9 +26,9 @@ import lombok.ToString;
 @AllArgsConstructor
 public class AiReportBlockVO {
 
-    /** 정상 — 시작·끝 마커가 모두 있다. */
+    /** 정상 — 문서 시작과 {@code </html>} 이 모두 있다. */
     public static final String STTS_DONE = "DONE";
-    /** 생성 중 — 시작 마커만 있고 끝 마커가 없다. {@code title}·{@code html} 은 null. */
+    /** 생성 중 — 문서 시작만 있고 {@code </html>} 이 없다. {@code title}·{@code html} 은 null. */
     public static final String STTS_PENDING = "PENDING";
     /** 잘림 확정 — 업스트림 {@code finish_reason=length}(전송 경로에서 판정). */
     public static final String STTS_TRUNCATED = "TRUNCATED";

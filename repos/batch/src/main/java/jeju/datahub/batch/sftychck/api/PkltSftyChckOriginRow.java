@@ -16,9 +16,9 @@ import jeju.datahub.batch.cvlcpt.api.DhubApiException;
  * <pre>{@code
  * sfty_chck_id       int64   keyset 키 — 적재하지 않는다(D8). 스킵 기록 trgt_id
  * pklt_id            int64   🔴 없을 수 있다 — 잡 시작 시 컬럼 감지(D2 ① 키 경로 입력)
- * chck_ymd           int64   YYYYMMDD — 문자열로만 옮긴다. 8자리·날짜 검사는 Processor(YMD_INVALID)
- * chck_prd_cd        utf8    NULL 이면 Processor 가 점검월로 유도
- * sfty_chck_type_cd  utf8
+ * chck_ymd           int64   YYYYMMDD — 원천 조회와 감사용. 적재 날짜는 Writer가 수집일로 설정한다.
+ * chck_prd_cd        utf8    nullable
+ * sfty_chck_type_cd  utf8    원문 보존용
  * sfty_chck_rslt_cd  utf8
  * rmrk_cn            utf8    nullable
  * pklt_nm, pklt_addr utf8    D2 ② 이름·주소 매칭 입력 — 적재하지 않는다
@@ -28,8 +28,7 @@ import jeju.datahub.batch.cvlcpt.api.DhubApiException;
  * <h2>값 검증의 경계</h2>
  * 이 record 는 <b>모양</b>만 본다 — 필드가 응답에 없거나(원천 스키마 변경), 키·숫자 필드가 숫자로 읽히지
  * 않으면 {@link DhubApiException} 이다. 🔴 <b>스킵 대상이 아니다</b> — 전량에 걸리는 문제라 Step FAILED 가
- * 맞다. 값이 {@code null} 인 것은(키 제외) 그대로 통과시키고, 코드 허용 목록·일자 유효성 판정은 Processor 가
- * 사유와 함께 스킵한다.
+ * 맞다. 값이 {@code null} 인 것은(키 제외) 그대로 통과시키고, 미지원 점검결과·기간 코드는 Processor가 스킵한다.
  *
  * <h2>🔒 로깅</h2>
  * 예외 메시지에 값은 싣지 않는다 — 필드명까지만.
@@ -38,7 +37,7 @@ public record PkltSftyChckOriginRow(
         long sftyChckId,        // sfty_chck_id       (keyset 키 · 스킵 trgt_id)
         Long pkltId,            // pklt_id            (nullable — 컬럼이 없거나 값이 없으면 null)
         String chckYmd,         // chck_ymd           (int64 → 문자열. 검증은 Processor)
-        String chckPrdCd,       // chck_prd_cd        (nullable — Processor 가 점검월로 유도)
+        String chckPrdCd,       // chck_prd_cd        (nullable)
         String sftyChckTypeCd,  // sfty_chck_type_cd
         String sftyChckRsltCd,  // sfty_chck_rslt_cd
         String rmrkCn,          // rmrk_cn            (nullable)
@@ -134,7 +133,7 @@ public record PkltSftyChckOriginRow(
 
     /**
      * {@code chck_ymd} — int64 로 오므로 정수 표기 그대로 문자열로 옮긴다. 문자열이면 원문 그대로
-     * (8자리·날짜 검사는 Processor 몫). 소수·객체처럼 정수 표기로 옮길 수 없는 노드는 예외다.
+     * 전달한다. 소수·객체처럼 정수 표기로 옮길 수 없는 노드는 예외다.
      */
     private static String integralTextOrNull(JsonNode node, String field) {
         JsonNode v = node.path(field);

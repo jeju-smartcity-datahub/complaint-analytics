@@ -56,7 +56,7 @@ export default function RegionRanking({
              * 비교기준은 조회단위가 정한다(어제→전일 · 주간→전주 · 월간→전월 · 기간 선택→전기).
              * 🔴 색은 줄 전체에 `t-up`(빨강)/`t-down`(초록)이다 — 민원 증가는 나쁜 일이다
              *    (`dashboard.css` `.t-up` 주석 · `legendConstants.ts` §7 과 같은 규약).
-             * 🔄 종전 `region__trend`(순위 변동 배지)는 시안에서 빠져 걷었다 —
+             * 종전 `region__trend`(순위 변동 배지)는 시안에서 빠져 걷었다 —
              *    응답의 `rankDelta` 는 그대로 두되 이 카드가 읽지 않는다.
              */
             const dir: 'up' | 'down' | 'flat' =

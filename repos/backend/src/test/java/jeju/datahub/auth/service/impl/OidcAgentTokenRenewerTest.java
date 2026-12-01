@@ -2,6 +2,7 @@ package jeju.datahub.auth.service.impl;
 
 import static jeju.datahub.auth.service.impl.DhubTokenExchangeClient.AUDIENCE_AGENT;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
@@ -10,6 +11,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import jeju.datahub.agent.service.TokenRefresher;
 import jeju.datahub.auth.service.OidcLoginTokenStore;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -96,5 +98,31 @@ class OidcAgentTokenRenewerTest {
         assertThat(res.getRefreshToken()).isNotNull();
         assertThat(res.getRefreshToken().getTokenValue()).isEqualTo("login-refresh-rotated");
         assertThat(loginStore.refreshToken(session)).contains("login-refresh-rotated");
+    }
+
+    @Test
+    @DisplayName("⑤ refresh 회전 후 교환 실패 → RefreshRetainedException 에 **새** refresh")
+    void exchangeFailureAfterRotationRetainsNewRefresh() {
+        MockHttpSession session = sessionWithLogin(60);
+        when(exchangeClient.refreshLogin("login-refresh")).thenReturn(response("login-access-2", 900, "login-refresh-rotated"));
+        when(exchangeClient.exchange("login-access-2", AUDIENCE_AGENT)).thenThrow(new DhubTokenExchangeException("server_error"));
+
+        Throwable thrown = catchThrowable(() -> renewer.renew(session, "login-refresh"));
+
+        assertThat(thrown).isInstanceOf(TokenRefresher.RefreshRetainedException.class)
+                .hasCauseInstanceOf(DhubTokenExchangeException.class);
+        assertThat(((TokenRefresher.RefreshRetainedException) thrown).getCurrentRefresh()).isEqualTo("login-refresh-rotated");
+    }
+
+    @Test
+    @DisplayName("⑥ 로그인 토큰 유효 + 교환 실패 → RefreshRetainedException(현재 refresh)")
+    void exchangeFailureWithValidLoginRetainsRefresh() {
+        MockHttpSession session = sessionWithLogin(600);
+        when(exchangeClient.exchange("login-access", AUDIENCE_AGENT)).thenThrow(new DhubTokenExchangeException("server_error"));
+
+        Throwable thrown = catchThrowable(() -> renewer.renew(session, "login-refresh"));
+
+        assertThat(((TokenRefresher.RefreshRetainedException) thrown).getCurrentRefresh()).isEqualTo("login-refresh");
+        verify(exchangeClient, never()).refreshLogin(anyString());
     }
 }

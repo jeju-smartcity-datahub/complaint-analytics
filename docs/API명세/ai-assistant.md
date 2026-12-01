@@ -185,6 +185,8 @@ curl -X DELETE 'http://localhost:8180/api/ai/sessions/portal-00000000-0000-4000-
 ### API 개요
 새 대화를 시작하며 질문을 보내고 답변을 받는다. 세션 ID 는 백엔드가 `portal-{UUID}` 로 만들어 응답에 담는다. 답변 없이 승인 대기 도구 호출만 오면 백엔드가 자동으로 1회 거절한 뒤 그 답변을 돌려준다. 로그인 세션과 CSRF 토큰이 필요하고, 설정 `app.agent.base-url`, `app.agent.agent-id` 가 비어 있으면 503 을 돌려준다.
 
+전송이 401, 연결 실패, Agent Service 5xx, 응답 대기 타임아웃으로 실패하면 백엔드가 합산 2회(`app.agent.chat-retry.max-retries`)까지 다시 보낸다. 5xx 와 응답 대기 타임아웃은 다시 보내기 전에 세션 상세로 질문 수신 여부를 확인하며, 답변이 이미 있으면 다시 보내지 않고 그 답변을 돌려준다. 질문을 받았지만 답변이 아직 없으면 전체 처리 상한까지 다시 확인하고, 그때까지 답변이 없으면 같은 질문이 쌓이지 않도록 다시 보내지 않고 504 `AGENT_ANSWER_PENDING` 을 돌려준다. 자동 거절을 포함한 요청 1건의 전체 처리 상한은 240초(`app.agent.chat-retry.total-budget-ms`)이므로, 호출 측 타임아웃은 이보다 길게 둔다.
+
 ### 파라미터
 | 위치 | 이름 | 타입 | 필수 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- | --- |
@@ -241,7 +243,8 @@ curl -X POST 'http://localhost:8180/api/ai/messages' \
 | 403, 404 | `{"code":"AGENT_UPSTREAM_REJECTED"}` | Agent Service 가 403 또는 404 를 반환. 상태 코드를 그대로 전달 |
 | 409 | `{"code":"AGENT_TOOL_CALL_UNRESOLVED"}` | 자동 거절 뒤에도 답변 없이 도구 호출만 다시 옴 |
 | 502 | `{"code":"AGENT_NO_ANSWER"}` | `finish_reason` 이 `error` 이거나 필터 적용 후 답변 본문이 비어 있음 |
-| 502 | `{"code":"AGENT_UPSTREAM_ERROR"}` | Agent Service 5xx, 그 밖의 4xx, 연결 실패, 타임아웃(연결 2초, 읽기 120초), 응답 파싱 실패 |
+| 502 | `{"code":"AGENT_UPSTREAM_ERROR"}` | Agent Service 5xx, 그 밖의 4xx, 연결 실패, 타임아웃(연결 2초, 읽기 120초), 응답 파싱 실패. 재전송 대상이면 재전송 횟수나 전체 처리 상한을 넘긴 뒤에 돌려준다 |
+| 504 | `{"code":"AGENT_ANSWER_PENDING","sessionId":"portal-…"}` | 5xx 또는 응답 대기 타임아웃 뒤 확인한 결과 Agent Service 가 질문을 받았지만 전체 처리 상한까지 답변이 없거나, 확인 자체에 실패함. `sessionId` 는 이 전송의 세션 ID 이며, 잠시 후 `GET /api/ai/sessions/{sessionId}` 로 답변을 확인한다 |
 | 503 | `{"code":"AGENT_NOT_CONFIGURED"}` | `app.agent.base-url` 또는 `app.agent.agent-id` 미설정 |
 | 503 | `{"code":"AGENT_TOKEN_UNAVAILABLE"}` | 세션에 Agent 토큰이 없거나 토큰 갱신 실패 |
 
@@ -249,6 +252,8 @@ curl -X POST 'http://localhost:8180/api/ai/messages' \
 
 ### API 개요
 기존 세션에 이어서 질문을 보내고 답변을 받는다. 세션 소유 여부는 Agent Service 가 판단한다. 답변 없이 승인 대기 도구 호출만 오면 백엔드가 자동으로 1회 거절한 뒤 그 답변을 돌려준다. 로그인 세션과 CSRF 토큰이 필요하고, 설정 `app.agent.base-url`, `app.agent.agent-id` 가 비어 있으면 503 을 돌려준다.
+
+전송이 401, 연결 실패, Agent Service 5xx, 응답 대기 타임아웃으로 실패하면 백엔드가 합산 2회(`app.agent.chat-retry.max-retries`)까지 다시 보낸다. 5xx 와 응답 대기 타임아웃은 다시 보내기 전에 세션 상세로 질문 수신 여부를 확인하며, 답변이 이미 있으면 다시 보내지 않고 그 답변을 돌려준다. 질문을 받았지만 답변이 아직 없으면 전체 처리 상한까지 다시 확인하고, 그때까지 답변이 없으면 같은 질문이 쌓이지 않도록 다시 보내지 않고 504 `AGENT_ANSWER_PENDING` 을 돌려준다. 자동 거절을 포함한 요청 1건의 전체 처리 상한은 240초(`app.agent.chat-retry.total-budget-ms`)이므로, 호출 측 타임아웃은 이보다 길게 둔다.
 
 ### 파라미터
 | 위치 | 이름 | 타입 | 필수 | 기본값 | 설명 |
@@ -295,7 +300,8 @@ curl -X POST 'http://localhost:8180/api/ai/sessions/portal-00000000-0000-4000-80
 | 403, 404 | `{"code":"AGENT_UPSTREAM_REJECTED"}` | 다른 사용자의 세션이거나 없는 세션 등으로 Agent Service 가 거절. 상태 코드를 그대로 전달 |
 | 409 | `{"code":"AGENT_TOOL_CALL_UNRESOLVED"}` | 자동 거절 뒤에도 답변 없이 도구 호출만 다시 옴 |
 | 502 | `{"code":"AGENT_NO_ANSWER"}` | `finish_reason` 이 `error` 이거나 필터 적용 후 답변 본문이 비어 있음 |
-| 502 | `{"code":"AGENT_UPSTREAM_ERROR"}` | Agent Service 5xx, 그 밖의 4xx, 연결 실패, 타임아웃(연결 2초, 읽기 120초), 응답 파싱 실패 |
+| 502 | `{"code":"AGENT_UPSTREAM_ERROR"}` | Agent Service 5xx, 그 밖의 4xx, 연결 실패, 타임아웃(연결 2초, 읽기 120초), 응답 파싱 실패. 재전송 대상이면 재전송 횟수나 전체 처리 상한을 넘긴 뒤에 돌려준다 |
+| 504 | `{"code":"AGENT_ANSWER_PENDING","sessionId":"portal-…"}` | 5xx 또는 응답 대기 타임아웃 뒤 확인한 결과 Agent Service 가 질문을 받았지만 전체 처리 상한까지 답변이 없거나, 확인 자체에 실패함. `sessionId` 는 이 전송의 세션 ID 이며, 잠시 후 `GET /api/ai/sessions/{sessionId}` 로 답변을 확인한다 |
 | 503 | `{"code":"AGENT_NOT_CONFIGURED"}` | `app.agent.base-url` 또는 `app.agent.agent-id` 미설정 |
 | 503 | `{"code":"AGENT_TOKEN_UNAVAILABLE"}` | 세션에 Agent 토큰이 없거나 토큰 갱신 실패 |
 

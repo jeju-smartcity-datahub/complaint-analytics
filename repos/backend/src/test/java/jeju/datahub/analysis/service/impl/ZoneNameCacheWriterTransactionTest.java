@@ -42,7 +42,7 @@ import jeju.datahub.analysis.service.impl.ZoneNameResolver.ZoneName;
  * <p>외부 호출은 {@link MockitoBean} 으로 끊는다 — VWorld 응답이 아니라 <b>트랜잭션 전파</b>가
  * 검증 대상이고, 키 없는 CI 에서도 같은 경로가 돌아야 한다.
  *
- * <p>로컬 PostgreSQL({@code ./local.sh infra})을 그대로 쓴다. 마이그레이션 54
+ * <p>로컬 PostgreSQL({@code docs/설치가이드.md} 1장의 DB)을 그대로 쓴다. 마이그레이션 54
  * ({@code database/migrations/sql/54-TB_ZONE_NM_CACHE.sql}) 적용을 전제로 한다.
  */
 @SpringBootTest

@@ -17,14 +17,14 @@ public interface InvestPrrtService {
      */
     int MAX_PRD_MONTHS = 36;
 
-    /** 기간을 생략했을 때의 창 길이(개월) — "오늘 기준 최근 1년"(종전 3) */
+    /** 기간을 생략했을 때의 창 길이(개월) — "어제 기준 최근 1년"(종전 3) */
     int DEFAULT_PRD_MONTHS = 12;
 
     /**
      * 투자우선순위를 계산한다.
      *
-     * @param bgngYmd 분석 시작일(YYYYMMDD). {@code endYmd} 와 <b>둘 다 생략</b>하면 오늘에서 12개월 전
-     * @param endYmd  분석 종료일(YYYYMMDD, 포함). 둘 다 생략하면 오늘
+     * @param bgngYmd 분석 시작일(YYYYMMDD). {@code endYmd} 와 <b>둘 다 생략</b>하면 어제에서 12개월 전
+     * @param endYmd  분석 종료일(YYYYMMDD, 포함). 둘 다 생략하면 어제
      * @param sggNm   시군구명 표시 필터. 생략(빈 값 포함)하면 걸지 않는다 — 🔴 점수·순위는 바뀌지 않는다
      * @param emdCd   읍면동코드 표시 필터. 생략(빈 값 포함)하면 걸지 않는다
      * @return 적용 기간·가중치·등급 기준·알림·요약과 주차장 목록(전체 순위 오름차순)

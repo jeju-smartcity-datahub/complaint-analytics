@@ -13,6 +13,8 @@ import NotificationBell from './NotificationBell'
  * 🔴 `children` 은 **벨 앞**에 온다 — 시안 순서가 `AI 대화 시작하기 → 내보내기 → 🔔` 이다.
  * `children` 을 주지 않는 화면은 렌더 결과가 종전과 완전히 같다.
  *
+ * `hideAiButton` — AI 어시스턴트 화면은 이미 그 화면이라 `AI 대화 시작하기` 를 그리지 않는다.
+ *
  * 벨은 `NotificationBell` 이 그린다 — 배지 숫자는 실 API(`GET /api/risk-alerts/daily` 의 `unreadCnt`,
  * 전일 미읽음 건수)에 연동돼 있다.
  */
@@ -42,18 +44,26 @@ const AiMascot = (
   </svg>
 )
 
-export default function TopbarActions({ children }: { children?: ReactNode }) {
+export default function TopbarActions({
+  children,
+  hideAiButton = false,
+}: {
+  children?: ReactNode
+  hideAiButton?: boolean
+}) {
   const navigate = useNavigate()
 
   return (
     <div className="topbar__actions">
-      <button
-        className="btn btn--ai"
-        type="button"
-        onClick={() => navigate('/ai-assistant', { state: { focus: true } })}
-      >
-        {AiMascot} AI 대화 시작하기
-      </button>
+      {!hideAiButton && (
+        <button
+          className="btn btn--ai"
+          type="button"
+          onClick={() => navigate('/ai-assistant', { state: { focus: true } })}
+        >
+          {AiMascot} AI 대화 시작하기
+        </button>
+      )}
       {children}
       <NotificationBell />
     </div>

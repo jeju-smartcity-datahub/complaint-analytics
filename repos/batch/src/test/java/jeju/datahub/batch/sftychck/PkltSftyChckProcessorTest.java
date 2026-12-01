@@ -53,17 +53,15 @@ class PkltSftyChckProcessorTest {
     @DisplayName("정상 행 → 적재 행 (pklt_id 는 해석한 우리 id)")
     void happyPath() {
         PkltSftyChckRow out = processor.process(ok(1));
-        assertThat(out).isEqualTo(new PkltSftyChckRow(1L, "20260301", "H1", "REGULAR", "A", "비고"));
+        assertThat(out).isEqualTo(new PkltSftyChckRow(1L, "H1", "A", "비고", null));
     }
 
     @Test
-    @DisplayName("일자 정규화: 앞뒤 공백을 걷어 CHAR(8) 로 · 코드도 trim")
-    void normalizesYmdAndCodes() {
+    @DisplayName("원천 점검기간과 결과 코드의 공백을 제거한다")
+    void normalizesPeriodAndResult() {
         PkltSftyChckRow out = processor.process(
                 src(1, null, "가람 주차장", "가람동 10", " 20260901 ", " H2 ", " PRECISION ", " C ", null));
-        assertThat(out.chckYmd()).isEqualTo("20260901");
         assertThat(out.chckPrdCd()).isEqualTo("H2");
-        assertThat(out.sftyChckTypeCd()).isEqualTo("PRECISION");
         assertThat(out.sftyChckRsltCd()).isEqualTo("C");
         assertThat(out.rmrkCn()).isNull();
     }
@@ -88,7 +86,7 @@ class PkltSftyChckProcessorTest {
     }
 
     @Test
-    @DisplayName("🔴 판정 순서: 주차장 실패가 일자 실패보다 먼저다 — trgt_de 는 실행일")
+    @DisplayName("주차장 매칭 실패 시 원천 일자를 해석할 수 없으면 실행일을 기록한다")
     void pkltCheckedBeforeYmd() {
         PkltSftyChckSkippableException e = skipOf(
                 src(5, null, "없는 주차장", "없는 주소 1", "2026-03-01", "H1", "BAD", "Z", null));
@@ -98,12 +96,11 @@ class PkltSftyChckProcessorTest {
 
     @ParameterizedTest
     @ValueSource(strings = { "2026031", "202603011", "2026-03-01", "20260230", "20261301", "20260100", "abcdefgh" })
-    @DisplayName("YMD_INVALID — 없음·8자리 아님·비실존 날짜(STRICT) · trgt_de 는 실행일")
-    void ymdInvalid(String ymd) {
-        PkltSftyChckSkippableException e = skipOf(
-                src(7, null, "가람 주차장", "가람동 10", ymd, "H1", "REGULAR", "A", null));
-        assertThat(e.reason()).isEqualTo(PkltSftyChckSkippableException.YMD_INVALID);
-        assertThat(e.trgtDe()).isEqualTo(RUN_DATE);
+    @DisplayName("원천 점검일이나 유형을 해석할 수 있어야 적재되는 조건은 없다")
+    void invalidSourceDateAndTypeReachWriter(String ymd) {
+        PkltSftyChckRow out = processor.process(
+                src(7, null, "가람 주차장", "가람동 10", ymd, "H1", "OTHER", "A", null));
+        assertThat(out.sftyChckRsltCd()).isEqualTo("A");
     }
 
     @Test
@@ -114,21 +111,20 @@ class PkltSftyChckProcessorTest {
     }
 
     @Test
-    @DisplayName("🔴 판정 순서: 유형 → 결과 → 시기")
+    @DisplayName("점검 결과를 기간보다 먼저 검사한다")
     void codeOrder() {
         assertThat(skipOf(src(1, null, "가람 주차장", "가람동 10", "20260301", "H9", "BAD", "Z", null)).reason())
-                .isEqualTo(PkltSftyChckSkippableException.TYPE_UNMAPPED);
-        assertThat(skipOf(src(1, null, "가람 주차장", "가람동 10", "20260301", "H9", "REGULAR", "Z", null)).reason())
                 .isEqualTo(PkltSftyChckSkippableException.RSLT_UNMAPPED);
         assertThat(skipOf(src(1, null, "가람 주차장", "가람동 10", "20260301", "H9", "REGULAR", "A", null)).reason())
                 .isEqualTo(PkltSftyChckSkippableException.PRD_UNMAPPED);
     }
 
     @Test
-    @DisplayName("일자 실패가 코드 실패보다 먼저다")
-    void ymdBeforeCodes() {
-        assertThat(skipOf(src(1, null, "가람 주차장", "가람동 10", "20260230", "H9", "BAD", "Z", null)).reason())
-                .isEqualTo(PkltSftyChckSkippableException.YMD_INVALID);
+    @DisplayName("원천 일자를 해석할 수 없으면 결과 코드 스킵의 대상일은 실행일이다")
+    void invalidDateFallsBackToRunDateForSkippedResults() {
+        var skip = skipOf(src(1, null, "가람 주차장", "가람동 10", "20260230", "H9", "BAD", "Z", null));
+        assertThat(skip.reason()).isEqualTo(PkltSftyChckSkippableException.RSLT_UNMAPPED);
+        assertThat(skip.trgtDe()).isEqualTo(RUN_DATE);
     }
 
     @Test
@@ -140,11 +136,9 @@ class PkltSftyChckProcessorTest {
 
     @ParameterizedTest
     @NullAndEmptySource
-    void missingDateAndTypeArePreserved(String date) {
+    void missingDateAndTypeReachWriter(String date) {
         var row=processor.process(src(1,null,"가람 주차장","가람동 10",date,null,null,"D",null));
-        assertThat(row.chckYmd()).isNull();
         assertThat(row.chckPrdCd()).isNull();
-        assertThat(row.sftyChckTypeCd()).isNull();
         assertThat(row.sftyChckRsltCd()).isEqualTo("D");
     }
 

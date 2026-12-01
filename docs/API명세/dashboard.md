@@ -280,7 +280,7 @@ curl -b 'JSESSIONID={세션ID}' http://localhost:8180/api/dashboard/data-status
 
 ### API 개요
 
-최신 민원 발생일을 기준일로 최근 30일(기준일 포함)의 민원·단속 좌표를 실시간 군집 분석해 종합점수 순으로 집중구역을 반환한다. 민원이 없거나 기준일 조회에 실패하면 Asia/Seoul 오늘을 기준일로 쓴다. 로그인 세션이 필요하다.
+Asia/Seoul 어제를 기준일로 최근 3개월(`[기준일 - 3개월, 기준일]`, 양 끝 포함)의 민원·단속 좌표를 실시간 군집 분석해 종합점수 순으로 집중구역을 반환한다. 기간은 고정이며 3개월 전에 같은 날이 없으면 그 달 말일부터다. 로그인 세션이 필요하다.
 
 구역명이 단속주소로 정해지지 않으면 요청당 최대 50건(`analysis.zone-name.max-lookups-per-run` 기본값)까지 VWorld API를 호출하고, 결과를 `parking.tb_zone_nm_cache`에 저장한다. VWorld 호출이 실패해도 `{읍면동명} 일대`로 응답한다.
 
@@ -428,7 +428,7 @@ curl -b 'JSESSIONID={세션ID}' \
 | --- | --- | --- | --- | --- | --- |
 | cookie | `JSESSIONID` | String | 필수 | 없음 | 로그인 세션 쿠키 |
 | query | `limit` | int | 선택 | `5` | 반환 건수. 0이면 빈 배열이다 |
-| query | `crtType` | String | 선택 | 없음 | 생성구분(`AUTO`, `MANUAL`, `AI`). 생략·빈 값은 전체이고, 미등록 코드는 빈 배열이다 |
+| query | `crtType` | String | 선택 | 없음 | 생성구분(`AUTO`, `MANUAL`, `AI`). 쉼표로 여러 값을 줄 수 있다(예: `MANUAL,AI`). 생략·빈 값은 전체이고, 미등록 코드는 빈 배열이다 |
 
 ### 호출 예시
 
@@ -519,7 +519,7 @@ curl -b 'JSESSIONID={세션ID}' \
 
 ### API 개요
 
-수집 배치 4종의 마지막 성공(`COMPLETED`) 실행 시각을 반환한다. 민원 발생일시를 주는 `GET /api/dashboard/data-status`와 달리 배치 실행 시각 기준이다. 로그인 세션이 필요하다.
+데이터 5종의 기준일시를 반환한다. 민원 3종(안전신문고, 국민신문고, 120만덕콜센터)은 경로별 최신 적재일시, 단속·공영주차장은 수집 배치의 마지막 성공(`COMPLETED`) 실행 시각이다. 민원 발생일시를 주는 `GET /api/dashboard/data-status`와는 다른 값이다. 로그인 세션이 필요하다.
 
 ### 파라미터
 
@@ -535,27 +535,27 @@ curl -b 'JSESSIONID={세션ID}' http://localhost:8180/api/dashboard/data-freshne
 
 ### 응답
 
-`200 OK` · `application/json`. `items`는 항상 4행이며 순서는 민원, 단속, 공영주차장 현황, 공영주차장 이용률로 고정이다.
+`200 OK` · `application/json`. `items`는 항상 5행이며 순서는 안전신문고 민원, 국민신문고 민원, 120만덕콜센터 민원, 단속, 공영주차장으로 고정이다.
 
 ```json
 {
   "latestDt": "2026-11-18T02:10:00",
   "items": [
-    { "jobNm": "complaintFetchJob", "dataNm": "민원", "lastExcnDt": "2026-11-18T02:10:00", "cyclNm": "일 1회" },
-    { "jobNm": "crackdownFetchJob", "dataNm": "단속", "lastExcnDt": null, "cyclNm": "수동 실행" },
-    { "jobNm": "pblpkltFetchJob", "dataNm": "공영주차장 현황", "lastExcnDt": "2026-10-01T03:00:00", "cyclNm": "분기 1회" },
-    { "jobNm": "pkltUtztnFetchJob", "dataNm": "공영주차장 이용률", "lastExcnDt": "2026-11-01T03:00:00", "cyclNm": "월 1회" }
+    { "jobNm": "complaintFetchJob", "dataNm": "안전신문고 민원", "crtrDt": "2026-11-18T02:10:00" },
+    { "jobNm": "complaintFetchJob", "dataNm": "국민신문고 민원", "crtrDt": "2026-11-18T02:05:00" },
+    { "jobNm": "complaintFetchJob", "dataNm": "120만덕콜센터 민원", "crtrDt": null },
+    { "jobNm": "crackdownFetchJob", "dataNm": "단속", "crtrDt": null },
+    { "jobNm": "pblpkltFetchJob", "dataNm": "공영주차장", "crtrDt": "2026-10-01T03:00:00" }
   ]
 }
 ```
 
 | 필드 | 타입 | null | 설명 |
 | --- | --- | --- | --- |
-| `latestDt` | LocalDateTime | 가능 | `items[].lastExcnDt` 중 최댓값. 모두 `null`이면 `null` |
-| `items[].jobNm` | String | 불가 | 배치 Job 이름 |
-| `items[].dataNm` | String | 불가 | 데이터 표시명 |
-| `items[].lastExcnDt` | LocalDateTime | 가능 | 마지막 성공 실행의 종료일시. 종료일시가 없으면 시작일시이며, 성공 이력이 없으면 `null` |
-| `items[].cyclNm` | String | 불가 | 갱신 주기 문구 |
+| `latestDt` | LocalDateTime | 가능 | `items[].crtrDt` 중 최댓값. 모두 `null`이면 `null` |
+| `items[].jobNm` | String | 불가 | 데이터를 수집하는 배치 Job 이름. 민원 3행은 같은 값이다 |
+| `items[].dataNm` | String | 불가 | 데이터 표시명. 행마다 다르다 |
+| `items[].crtrDt` | LocalDateTime | 가능 | 기준일시. 민원은 경로별 최신 적재일시, 단속·공영주차장은 마지막 성공 실행의 종료일시(없으면 시작일시)다. 값이 없으면 `null` |
 
 ### 예외
 

@@ -1,10 +1,17 @@
 package jeju.datahub.agent.service.impl;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
+import java.net.ConnectException;
+import java.net.NoRouteToHostException;
 import java.net.URI;
+import java.net.UnknownHostException;
 import java.net.http.HttpClient;
+import java.net.http.HttpConnectTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -31,6 +38,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 
 import jeju.datahub.agent.service.AgentApiException;
 import jeju.datahub.agent.service.AgentApiException.Code;
+import jeju.datahub.agent.service.AgentApiException.FailureKind;
 import jeju.datahub.agent.service.AgentProperties;
 import jeju.datahub.agent.service.AgentResponseFilter;
 import jeju.datahub.agent.service.AgentToolCallPendingException;
@@ -374,6 +382,139 @@ public class AgentApiClient {
         return toSessionDetail(root);
     }
 
+    /** 질문 내용 대조의 시계 차 여유. */
+    private static final Duration ANCHOR_CLOCK_SKEW = Duration.ofSeconds(60);
+
+    /**
+     * 전송이 5xx·읽기 타임아웃으로 끝난 뒤 "업스트림이 어디까지 했나" 를 본다({@link ChatProgress}).
+     *
+     * <p>🔴 <b>원문 JSON 으로 판정한다</b> — {@link #toSessionDetail} 은 빈 {@code content} 메시지를 떨궈
+     * "처리 중(도구 위임 assistant)" 과 "답 없음" 의 구분이 사라진다. 답변을 돌려줄 때만 그 변환을 쓴다
+     * (조회·전송과 같은 필터·추출·거절 문구 — 한쪽만 다르면 새로고침 때 답이 바뀐다).
+     *
+     * <ul>
+     *   <li>세션 404 → {@code NOT_RECEIVED}(2026-11-24 실측 {@code Session not found.} — 401 로 거절된 전송도 이렇다).</li>
+     *   <li>401 은 그대로 던진다 — 호출부 {@code withToken} 이 갱신 후 1회 재시도한다.</li>
+     *   <li>기준 메시지 뒤 마지막 assistant 가 {@code content} 를 남기지 못하면(필터가 다 지움) {@code AGENT_NO_ANSWER}.</li>
+     * </ul>
+     */
+    public ChatProgress checkChatProgress(String token, String sessionId, ChatProgress.Anchor anchor) {
+        String baseUrl = requireConfigured();
+        validateSessionId(sessionId);
+        URI target = UriComponentsBuilder.fromUriString(baseUrl)
+                .path(PATH_SESSIONS)
+                .pathSegment(sessionId)
+                .build()
+                .encode()
+                .toUri();
+
+        JsonNode root;
+        try {
+            root = call(detailRest, target, token, props.getAgentId(), PATH_SESSIONS + "/{sessionId}");
+        } catch (AgentApiException e) {
+            if (e.getCode() == Code.AGENT_UPSTREAM_REJECTED && e.httpStatus() == 404) {
+                return ChatProgress.of(ChatProgress.Verdict.NOT_RECEIVED);
+            }
+            throw e;
+        }
+
+        List<JsonNode> msgs = new ArrayList<>();
+        root.path("messages").forEach(msgs::add);
+        JsonNode pending = root.path("pending_approval");
+        String pendingId = pending.isObject() ? text(pending, "tool_call_id") : null;
+
+        int anchorIdx = anchor.isToolReject() ? findToolCallAnchor(msgs, anchor.toolCallIds())
+                                              : findQuestionAnchor(msgs, anchor);
+        if (anchorIdx < 0) {
+            return ChatProgress.of(ChatProgress.Verdict.NOT_RECEIVED);
+        }
+        if (anchor.isToolReject() && pendingId != null && anchor.toolCallIds().contains(pendingId)) {
+            return ChatProgress.of(ChatProgress.Verdict.NOT_RECEIVED);   // 거절이 닿지 않았다 — 아직 그 호출을 기다린다
+        }
+        if (anchorIdx == msgs.size() - 1) {
+            return ChatProgress.of(ChatProgress.Verdict.PENDING);
+        }
+
+        JsonNode last = msgs.get(msgs.size() - 1);
+        if (!ROLE_ASSISTANT.equals(text(last, "role"))) {
+            return ChatProgress.of(ChatProgress.Verdict.PENDING);
+        }
+        List<String> lastToolIds = new ArrayList<>();
+        List<String> lastToolNames = new ArrayList<>();
+        for (JsonNode call : last.path("tool_calls")) {
+            String id = text(call, "id");
+            if (StringUtils.hasText(id)) {
+                lastToolIds.add(id);
+            }
+            String name = text(call.path("function"), "name");
+            if (StringUtils.hasText(name)) {
+                lastToolNames.add(name);
+            }
+        }
+        if (!lastToolIds.isEmpty() || !lastToolNames.isEmpty()) {
+            if (pendingId != null && lastToolIds.contains(pendingId)) {
+                return new ChatProgress(ChatProgress.Verdict.TOOL_PENDING, null, lastToolIds, lastToolNames);
+            }
+            return ChatProgress.of(ChatProgress.Verdict.PENDING);   // 하위 Agent 위임 등 — 아직 처리 중이다
+        }
+        if (!StringUtils.hasText(text(last, "content"))) {
+            return ChatProgress.of(ChatProgress.Verdict.PENDING);
+        }
+
+        // 답이 있다 — 상세 조회와 같은 변환으로 만든 마지막 assistant 를 돌려준다.
+        List<AiMessageVO> shown = toSessionDetail(root).getMessages();
+        AiMessageVO answer = shown.isEmpty() ? null : shown.get(shown.size() - 1);
+        if (answer == null || !ROLE_ASSISTANT.equals(answer.getRole())) {
+            throw new AgentApiException(Code.AGENT_NO_ANSWER);   // 필터가 본문을 다 지웠다
+        }
+        return new ChatProgress(ChatProgress.Verdict.ANSWERED, answer, List.of(), List.of());
+    }
+
+    /** 마지막 user 메시지가 내 질문이면 그 위치, 아니면 -1. */
+    private static int findQuestionAnchor(List<JsonNode> msgs, ChatProgress.Anchor anchor) {
+        for (int i = msgs.size() - 1; i >= 0; i--) {
+            JsonNode m = msgs.get(i);
+            if (!ROLE_USER.equals(text(m, "role"))) {
+                continue;
+            }
+            String content = text(m, "content");
+            if (content == null || !content.strip().equals(anchor.userContent().strip())) {
+                return -1;
+            }
+            Instant created = parseInstant(text(m, "created_at"));
+            if (created != null && anchor.sentAfter() != null
+                    && created.isBefore(anchor.sentAfter().minus(ANCHOR_CLOCK_SKEW))) {
+                return -1;   // 같은 내용의 옛 질문이다
+            }
+            return i;
+        }
+        return -1;
+    }
+
+    /** {@code tool_calls} 에 그 ID 가 있는 마지막 assistant 의 위치, 없으면 -1. */
+    private static int findToolCallAnchor(List<JsonNode> msgs, List<String> toolCallIds) {
+        for (int i = msgs.size() - 1; i >= 0; i--) {
+            for (JsonNode call : msgs.get(i).path("tool_calls")) {
+                if (toolCallIds.contains(text(call, "id"))) {
+                    return i;
+                }
+            }
+        }
+        return -1;
+    }
+
+    /** 업스트림 시각 문자열(ISO-8601 오프셋) — 못 읽으면 null(대조를 내용만으로 한다). */
+    private static Instant parseInstant(String value) {
+        if (!StringUtils.hasText(value)) {
+            return null;
+        }
+        try {
+            return OffsetDateTime.parse(value).toInstant();
+        } catch (DateTimeParseException e) {
+            return null;
+        }
+    }
+
     /**
      * 세션 삭제 — {@code DELETE /v1/sessions/{sessionId}} + 헤더 {@code X-Agent-Id}.
      *
@@ -412,11 +553,11 @@ public class AgentApiClient {
         } catch (HttpServerErrorException e) {
             // 🔴 status 만 남긴다 — 본문에는 내부 정보가 섞인다.
             log.warn("[agent-api] upstream 5xx — path={} status={}", logPath, e.getStatusCode().value());
-            throw new AgentApiException(Code.AGENT_UPSTREAM_ERROR);
+            throw new AgentApiException(Code.AGENT_UPSTREAM_ERROR, FailureKind.UPSTREAM_5XX);
         } catch (RestClientException e) {
             // 타임아웃·네트워크. 🔴 예외 타입만 남긴다(메시지에 URL 이 섞인다).
             log.warn("[agent-api] upstream 호출 실패 — path={} cause={}", logPath, e.getClass().getSimpleName());
-            throw new AgentApiException(Code.AGENT_UPSTREAM_ERROR);
+            throw new AgentApiException(Code.AGENT_UPSTREAM_ERROR, failureKindOf(e));
         }
     }
 
@@ -555,12 +696,12 @@ public class AgentApiClient {
         } catch (HttpServerErrorException e) {
             upstreamFailureDiag(diag, sessionId, started, e);
             log.warn("[agent-api] upstream 5xx — path={} status={}", PATH_CHAT_COMPLETIONS, e.getStatusCode().value());
-            throw new AgentApiException(Code.AGENT_UPSTREAM_ERROR);
+            throw new AgentApiException(Code.AGENT_UPSTREAM_ERROR, FailureKind.UPSTREAM_5XX);
         } catch (RestClientException e) {
             ChatDiagLog.upstreamResponse(diag, sessionId, null, null, elapsedMs(started), null,
                     e.getClass().getSimpleName());
             log.warn("[agent-api] upstream 호출 실패 — path={} cause={}", PATH_CHAT_COMPLETIONS, e.getClass().getSimpleName());
-            throw new AgentApiException(Code.AGENT_UPSTREAM_ERROR);
+            throw new AgentApiException(Code.AGENT_UPSTREAM_ERROR, failureKindOf(e));
         }
 
         return raw;
@@ -642,11 +783,11 @@ public class AgentApiClient {
         } catch (HttpServerErrorException e) {
             // 🔴 status 만 남긴다 — 본문에는 내부 정보가 섞인다.
             log.warn("[agent-api] upstream 5xx — path={} status={}", logPath, e.getStatusCode().value());
-            throw new AgentApiException(Code.AGENT_UPSTREAM_ERROR);
+            throw new AgentApiException(Code.AGENT_UPSTREAM_ERROR, FailureKind.UPSTREAM_5XX);
         } catch (RestClientException e) {
             // 타임아웃·네트워크·본문 변환 실패. 🔴 예외 타입만 남긴다(메시지에 URL 이 섞인다).
             log.warn("[agent-api] upstream 호출 실패 — path={} cause={}", logPath, e.getClass().getSimpleName());
-            throw new AgentApiException(Code.AGENT_UPSTREAM_ERROR);
+            throw new AgentApiException(Code.AGENT_UPSTREAM_ERROR, failureKindOf(e));
         }
 
         try {
@@ -656,6 +797,35 @@ public class AgentApiClient {
             log.warn("[agent-api] upstream 응답 파싱 실패 — path={}", logPath);
             throw new AgentApiException(Code.AGENT_UPSTREAM_ERROR);
         }
+    }
+
+    /**
+     * 전송 계층 실패의 원인 분류. 챗 재시도가 "바로 재전송 / 확인 후 재전송" 을 고른다.
+     *
+     * <ul>
+     *   <li>{@link HttpConnectTimeoutException}·{@link ConnectException}·{@link UnknownHostException}·
+     *       {@link NoRouteToHostException} → {@code CONNECT} — 요청이 나가지 않았다.
+     *       🔴 {@code HttpConnectTimeoutException} 은 {@code HttpTimeoutException} 의 하위라 <b>먼저</b> 본다.</li>
+     *   <li>그 밖의 {@link java.io.IOException}(읽기 타임아웃 {@code HttpTimeoutException}·연결 끊김) →
+     *       {@code READ_TIMEOUT} — 업스트림이 이미 받았을 수 있다(확인 후 재전송 쪽이 안전하다).</li>
+     *   <li>원인에 I/O 가 없다(본문 변환 실패 등) → {@code OTHER} — 재시도해도 같다.</li>
+     * </ul>
+     */
+    static FailureKind failureKindOf(RestClientException e) {
+        boolean io = false;
+        for (Throwable t = e; t != null; t = t.getCause()) {
+            if (t instanceof HttpConnectTimeoutException || t instanceof ConnectException
+                    || t instanceof UnknownHostException || t instanceof NoRouteToHostException) {
+                return FailureKind.CONNECT;
+            }
+            if (t instanceof java.io.IOException) {
+                io = true;
+            }
+            if (t.getCause() == t) {
+                break;
+            }
+        }
+        return io ? FailureKind.READ_TIMEOUT : FailureKind.OTHER;
     }
 
     /**
@@ -879,7 +1049,7 @@ public class AgentApiClient {
             // ③ 모델별 필터를 태운다. 남는 것이 없으면 그 메시지도 떨군다(우리 표시 규칙).
             String raw = text(node, "content");
             String content = (raw == null) ? "" : responseFilter.apply(raw);
-            // 필터 다음 보고서 영역 추출. 🔴 assistant 만(사용자가 마커를 쳐도 보고서가 아니다).
+            // 필터 다음 보고서 영역 추출. 🔴 assistant 만(사용자가 HTML 문서를 쳐도 보고서가 아니다).
             //    전송 경로와 같은 순서다. 빈 판정은 추출 뒤 — 자리표시만 남아도 떨구지 않는다.
             boolean assistant = ROLE_ASSISTANT.equals(role);
             AgentReportExtractor.Extracted extracted = assistant ? extractor.extract(content) : null;

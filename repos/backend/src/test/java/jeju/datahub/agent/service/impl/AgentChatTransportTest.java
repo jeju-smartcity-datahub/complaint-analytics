@@ -1,12 +1,14 @@
 package jeju.datahub.agent.service.impl;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.ServerSocket;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
@@ -24,6 +26,8 @@ import com.sun.net.httpserver.Headers;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 
+import jeju.datahub.agent.service.AgentApiException;
+import jeju.datahub.agent.service.AgentApiException.FailureKind;
 import jeju.datahub.agent.service.AgentProperties;
 import jeju.datahub.agent.service.AgentResponseFilter;
 import jeju.datahub.agent.service.AiMessageVO;
@@ -207,5 +211,69 @@ class AgentChatTransportTest {
         // GET 은 바디가 없으므로 애초에 chunked 가 될 일이 없다 — 그래도 회귀로 못박는다.
         assertThat(h.getFirst("Transfer-Encoding")).isNull();
         assertThat(lastBody.get()).isEmpty();
+    }
+
+    // ------------------------------------------------------------------ 실패 원인 분류(실소켓)
+    //    🔴 MockRestServiceServer 는 전송 계층을 타지 않아 타임아웃·연결 실패의 실제 예외 체인을 못 만든다.
+
+    private AgentApiClient clientTo(String url, int chatTimeoutMs) {
+        AgentProperties p = new AgentProperties();
+        p.setBaseUrl(url);
+        p.setAgentId(AGENT_ID);
+        p.setModel("minimax");
+        p.setChatTimeoutMs(chatTimeoutMs);
+        return new AgentApiClient(RestClient.builder(), p, FILTERS);
+    }
+
+    @Test
+    @DisplayName("닫힌 포트로 전송 → CONNECT(요청이 나가지 않았다 · 바로 재전송 대상)")
+    void connectionRefusedIsConnect() throws IOException {
+        int closedPort;
+        try (ServerSocket s = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
+            closedPort = s.getLocalPort();
+        }
+        String url = "http://" + InetAddress.getLoopbackAddress().getHostAddress() + ":" + closedPort;
+
+        AgentApiException ex = catchThrowableOfType(AgentApiException.class,
+                () -> clientTo(url, 1000).sendMessage(TOKEN, SESSION_ID, QUESTION));
+
+        assertThat(ex.getCode()).isEqualTo(AgentApiException.Code.AGENT_UPSTREAM_ERROR);
+        assertThat(ex.getFailureKind()).isEqualTo(FailureKind.CONNECT);
+    }
+
+    @Test
+    @DisplayName("응답이 chat-timeout 보다 늦다 → READ_TIMEOUT(확인 후 재전송 대상)")
+    void slowResponseIsReadTimeout() {
+        server.removeContext("/v1/chat/completions");
+        server.createContext("/v1/chat/completions", ex -> {
+            try {
+                Thread.sleep(1500);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            handle(ex, CHAT_BODY, "application/json");
+        });
+
+        AgentApiException ex = catchThrowableOfType(AgentApiException.class,
+                () -> clientTo(baseUrl, 300).sendMessage(TOKEN, SESSION_ID, QUESTION));
+
+        assertThat(ex.getCode()).isEqualTo(AgentApiException.Code.AGENT_UPSTREAM_ERROR);
+        assertThat(ex.getFailureKind()).isEqualTo(FailureKind.READ_TIMEOUT);
+    }
+
+    @Test
+    @DisplayName("업스트림 500 → UPSTREAM_5XX(확인 후 재전송 대상)")
+    void serverErrorIsUpstream5xx() {
+        server.removeContext("/v1/chat/completions");
+        server.createContext("/v1/chat/completions", ex -> {
+            ex.getRequestBody().readAllBytes();
+            ex.sendResponseHeaders(500, -1);
+            ex.close();
+        });
+
+        AgentApiException ex = catchThrowableOfType(AgentApiException.class,
+                () -> clientTo(baseUrl, 1000).sendMessage(TOKEN, SESSION_ID, QUESTION));
+
+        assertThat(ex.getFailureKind()).isEqualTo(FailureKind.UPSTREAM_5XX);
     }
 }

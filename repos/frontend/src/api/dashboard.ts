@@ -186,9 +186,8 @@ export async function fetchTrend(params?: DashboardQuery): Promise<TrendResponse
  * ⚠️ **저장된 분석 결과가 아니라 실시간 군집 분석 결과다**. 백엔드가 분석 화면과
  * 같은 서비스(`GET /api/analysis/hotspot`)를 호출해 카드용으로 추린 것이라, 산식·등급 임계값이
  * 집중구역 화면과 동일하다. 다만 **기간은 대시보드 조회단위(어제/주간/월간)를 따르지 않고
- * 기준일 기준 최근 30일 고정**이다 — 하루치로는 군집이 형성되지 않아 카드가 늘 비기 때문이다.
- * 🔴 그 **기준일은 오늘이 아니라 최신 민원 발생일**이다(민원 0건이거나 조회가
- * 실패하면 오늘로 폴백한다).
+ * `[오늘 - 1개월, 오늘]` 고정**이다 — 하루치로는 군집이 형성되지 않아 카드가 늘 비기 때문이다.
+ * 2026-11-19 — 집중구역 메뉴의 `최근1개월` 과 같은 구간이다(종전 "최신 민원 발생일 기준" 폐기).
  *
  * 🔴 **기간은 여전히 안 받지만 지역은 받는다** — `fetchHotspots` 가 `sggCd` 를
  * 넘긴다. 그래서 이 API 는 `DashboardQuery` 를 통째로 받지는 않고 `sggCd` 만 받는다.
@@ -325,7 +324,7 @@ export async function fetchAnalyses(limit?: number, anlsTypeCd?: string): Promis
  * 보고서 목록 조회 (최신순).
  *
  * `crtType`(생성구분 `RPTP_CRT_TYPE_CD` — AUTO=자동 · MANUAL=직접 · AI=AI 생성)을 주면 그
- * 생성구분만. 대시보드 보고서 카드는 `MANUAL` 이다. 미전송·빈 값이면 종전대로
+ * 생성구분만(쉼표로 여러 값). 대시보드 보고서 카드는 `MANUAL,AI` 다 (AI 어시스턴트 보고서 포함). 미전송·빈 값이면 종전대로
  * 전체(자동+직접)이고, 미등록 코드를 줘도 오류가 아니라 빈 배열(200)이다.
  */
 export async function fetchReports(limit?: number, crtType?: string): Promise<ReportItem[]> {
@@ -375,22 +374,22 @@ export async function fetchDataStatus(): Promise<DataStatus> {
 /*
  * 데이터 최신 갱신.
  * GET /api/dashboard/data-freshness — 파라미터 없음. 화면 상단 `최신 갱신` 표기 + 데이터 기준일 InfoTip 이 쓴다.
- * 🔴 위 `data-status`(민원 **발생**일)와 다른 사실이다 — 이쪽은 수집 배치 **실행**일이다.
+ * 🔴 위 `data-status`(민원 **발생**일)와 다른 사실이다 — 민원은 경로별 최신 **적재**일시,
+ *    단속·공영주차장은 수집 배치 **실행**일이다.
  */
 
-/** GET /api/dashboard/data-freshness 의 행. 원천 1종 = 1행이며 **항상 4행**이다. */
+/** GET /api/dashboard/data-freshness 의 행. 데이터 1종 = 1행이며 **항상 5행**이다. */
 export interface DataFreshnessItem {
+  /** 🔴 민원 3행은 값이 같다 — 행 key 는 `dataNm` 을 쓴다. */
   jobNm: string
-  /** 화면 표시명 — `민원` · `단속` · `공영주차장 현황` · `공영주차장 이용률`. */
+  /** 화면 표시명 — `안전신문고 민원` · `국민신문고 민원` · `120만덕콜센터 민원` · `단속` · `공영주차장`. */
   dataNm: string
-  /** 마지막 **성공** 배치 실행 일시. 한 번도 안 돌았으면 null. */
-  lastExcnDt: string | null
-  /** 갱신 주기 문구. 🔴 단속은 스케줄이 없어 `수동 실행` 이다. */
-  cyclNm: string
+  /** 기준일시 — 민원은 경로별 최신 `load_dt`, 단속·공영주차장은 마지막 **성공** 배치 실행 일시. 값이 없으면 null. */
+  crtrDt: string | null
 }
 
 export interface DataFreshness {
-  /** items 중 가장 최신 실행 일시. 전부 안 돌았으면 null. */
+  /** items 중 가장 최신 기준일시. 전부 값이 없으면 null. */
   latestDt: string | null
   items: DataFreshnessItem[]
 }

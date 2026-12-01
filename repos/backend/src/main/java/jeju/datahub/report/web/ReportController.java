@@ -143,12 +143,17 @@ public class ReportController {
      * <p>{@code crtType} 은 필수다 — 빠지면 Spring 이 400(MissingServletRequestParameter)을 낸다.
      * 두 탭(자동 생성 / 직접 생성)이 서로 다른 칸을 보여주기 때문에 "전체" 조회를 만들지 않는다.
      *
+     * <p>쉼표로 여러 값을 줄 수 있다({@code crtType=MANUAL,AI}) — 직접 생성 탭이 AI 어시스턴트 보고서를
+     * 함께 보여주기 위해서다. 🔴 {@code AUTO} 는 <b>단독으로만</b> 허용한다(섞이면 400) — 열람 규칙(배포 부서 vs 생성자)과
+     * 화면 칸이 달라 한 목록으로 합칠 수 없다.
+     *
      * <p>목록 필터 4종({@code keyword}·{@code anlsTypeCd}·{@code fromYmd}·{@code toYmd})은
      * <b>모두 선택</b>이다(없으면 종전과 같은 결과). 정규화는 {@link ReportListFilter#of}, 값 검증(400)은
      * 서비스 한 곳이다 — 출처 코드 판정에 공통코드 조회가 필요해서다. 날짜 형식 오류는 Spring 바인딩이 400 을 낸다.
      */
     @Operation(summary = "보고서 목록",
             description = "생성구분(AUTO|MANUAL|AI)별 보고서 목록을 최신순으로 페이징 조회한다. "
+                    + "crtType 은 쉼표로 여러 값을 줄 수 있다(예: MANUAL,AI — 직접 생성 탭). AUTO 는 단독만 허용(섞으면 400). "
                     + "page 는 0-base(기본 0), size 는 기본 10·최대 100. "
                     + "crtType 이 없거나 화이트리스트 밖이면 400, size 가 범위를 벗어나면 400. "
                     + "선택 필터(목록·총건수에 함께 적용, 모두 AND): "
@@ -157,7 +162,7 @@ public class ReportController {
                     + "fromYmd·toYmd = 생성일 범위(yyyy-MM-dd, 양 끝 포함, fromYmd > toYmd 면 400).")
     @GetMapping("/reports")
     public PageResponse<ReportListVO> reports(@AuthenticationPrincipal OidcUser user,
-                                              @RequestParam("crtType") String crtType,
+                                              @RequestParam("crtType") List<String> crtType,
                                               @RequestParam(name = "page", defaultValue = "0") int page,
                                               @RequestParam(name = "size", defaultValue = "10") int size,
                                               @RequestParam(name = "keyword", required = false) String keyword,
@@ -166,9 +171,15 @@ public class ReportController {
                                               @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromYmd,
                                               @RequestParam(name = "toYmd", required = false)
                                               @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toYmd) {
-        if (!CRT_TYPES.contains(crtType)) {
+        List<String> crtTypes = crtType.stream().map(String::trim).filter(t -> !t.isEmpty()).distinct().toList();
+        if (crtTypes.isEmpty() || !CRT_TYPES.containsAll(crtTypes)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                    "지원하지 않는 생성구분입니다: " + crtType + " (AUTO | MANUAL | AI)");
+                    "지원하지 않는 생성구분입니다: " + String.join(",", crtType) + " (AUTO | MANUAL | AI)");
+        }
+        // 🔴 AUTO 는 열람 규칙(배포 부서)이 MANUAL·AI(생성자 본인)와 달라 ownerWhere 가 하나만 고른다 — 섞지 않는다
+        if (crtTypes.contains("AUTO") && crtTypes.size() > 1) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "자동 생성(AUTO)은 다른 생성구분과 함께 조회할 수 없습니다: " + String.join(",", crtTypes));
         }
         if (page < 0) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "page 는 0 이상이어야 합니다: " + page);
@@ -178,8 +189,8 @@ public class ReportController {
                     "size 는 1 ~ " + MAX_PAGE_SIZE + " 범위여야 합니다: " + size);
         }
         ReportListFilter filter = ReportListFilter.of(keyword, anlsTypeCd, fromYmd, toYmd);
-        // 🔴 MANUAL·AI 는 내 것만. AUTO 는 배포 부서·ALL·보고서 관리 메뉴 보유자. 미인증은 폴백이 아니라 401
-        return reportService.selectReports(crtType, currentUser.resolveUserId(user), filter, page, size);
+        // 🔴 요청 ① — MANUAL·AI 는 내 것만. AUTO 는 배포 부서·ALL·보고서 관리 메뉴 보유자. 미인증은 폴백이 아니라 401
+        return reportService.selectReports(crtTypes, currentUser.resolveUserId(user), filter, page, size);
     }
 
     @Operation(summary = "보고서 단건", description = "보고서 1건을 조회한다(미리보기 헤더용). 없으면 404.")

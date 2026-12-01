@@ -1,5 +1,6 @@
 package jeju.datahub.agent.web;
 
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 import org.slf4j.Logger;
@@ -48,6 +49,12 @@ public class AgentApiExceptionHandler {
     public ResponseEntity<Map<String, String>> handle(AgentApiException e) {
         // 🔴 code 만 남긴다 — 스택트레이스·upstream 본문은 남기지 않는다.
         log.warn("[agent-api] 요청 거절 — code={}, status={}", e.getCode().name(), e.httpStatus());
-        return ResponseEntity.status(e.httpStatus()).body(Map.of("code", e.getCode().name()));
+        // AGENT_ANSWER_PENDING 은 세션 ID 를 함께 싣는다(새 대화면 프론트가 그 값을 모른다).
+        Map<String, String> body = new LinkedHashMap<>();
+        body.put("code", e.getCode().name());
+        if (e.getSessionId() != null) {
+            body.put("sessionId", e.getSessionId());
+        }
+        return ResponseEntity.status(e.httpStatus()).body(body);
     }
 }

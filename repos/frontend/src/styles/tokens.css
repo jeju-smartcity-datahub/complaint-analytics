@@ -155,8 +155,9 @@
   --duration-fast: .12s;
   --duration-normal: .2s;
   --duration-slow: .32s;
-  --font-sans: "Wanted Sans", "Pretendard", -apple-system, BlinkMacSystemFont, system-ui, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
-  --font-body: "Pretendard", "Wanted Sans", -apple-system, BlinkMacSystemFont, system-ui, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+  /* `* Variable` = 앱이 싣는 웹폰트(main.tsx). 뒤의 설치 폰트 이름은 로딩 전·실패 시 폴백이다. */
+  --font-sans: "Wanted Sans Variable", "Wanted Sans", "Pretendard Variable", "Pretendard", -apple-system, BlinkMacSystemFont, system-ui, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+  --font-body: "Pretendard Variable", "Pretendard", "Wanted Sans Variable", "Wanted Sans", -apple-system, BlinkMacSystemFont, system-ui, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
   --font-mono: "SF Mono", ui-monospace, SFMono-Regular, "Roboto Mono", "Liberation Mono", Menlo, monospace;
   --weight-regular: 400;
   --weight-medium: 500;

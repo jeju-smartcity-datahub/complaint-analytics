@@ -336,7 +336,7 @@ export default function LifezoneSettingPanel({
   return (
     <div className="card sim-panel sim-panel--left" style={{ zIndex: coeffOpen ? 1200 : undefined }}>
       <div style={TITLE_ROW}>
-        <h2 className="sim-panel__title" style={{ margin: 0, whiteSpace: 'nowrap' }}>
+        <h2 className="sim-panel__title" style={{ margin: 0, fontSize: 16, whiteSpace: 'nowrap' }}>
           생활권 분석 설정
         </h2>
 

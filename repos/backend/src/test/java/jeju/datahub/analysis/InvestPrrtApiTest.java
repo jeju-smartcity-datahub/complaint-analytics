@@ -360,23 +360,23 @@ class InvestPrrtApiTest {
     // ───────────────────────── 기본 기간 ─────────────────────────
 
     @Test
-    @DisplayName("기본 기간 — 파라미터가 없으면 200 이고 bgngYmd·endYmd 가 '오늘에서 12개월 전 ~ 오늘' 로 채워진다 · 이용률 집계 달·안전점검 기준일")
+    @DisplayName("기본 기간 — 파라미터가 없으면 200 이고 bgngYmd·endYmd 가 '어제에서 12개월 전 ~ 어제' 로 채워진다 · 이용률 집계 달·안전점검 기준일")
     void defaultPeriodIsRecentOneYear() {
-        LocalDate before = LocalDate.now(ZoneId.of("Asia/Seoul"));
+        LocalDate before = LocalDate.now(ZoneId.of("Asia/Seoul")).minusDays(1);
         JsonNode body = getOk(URL);
-        LocalDate after = LocalDate.now(ZoneId.of("Asia/Seoul"));
+        LocalDate after = LocalDate.now(ZoneId.of("Asia/Seoul")).minusDays(1);
 
         assertThat(body.path("bgngYmd").asText()).matches("\\d{8}");
         assertThat(body.path("endYmd").asText()).matches("\\d{8}");
         LocalDate bgng = LocalDate.parse(body.path("bgngYmd").asText(), InvestPrrtTestData.YMD);
         LocalDate end = LocalDate.parse(body.path("endYmd").asText(), InvestPrrtTestData.YMD);
 
-        assertThat(end).as("종료일 = 오늘(호출이 자정을 넘겼으면 그 전후)").isBetween(before, after);
+        assertThat(end).as("종료일 = 어제(호출이 자정을 넘겼으면 그 전후)").isBetween(before, after);
         assertThat(bgng).as("시작일 = 종료일에서 %d개월 전", InvestPrrtService.DEFAULT_PRD_MONTHS)
                 .isEqualTo(end.minusMonths(InvestPrrtService.DEFAULT_PRD_MONTHS));
         assertThat(body.path("lots").size()).isEqualTo(body.path("smry").path("trgtCnt").asInt());
 
-        // = A — 시작일이 1일이 아니면 시작 달 제외 → 끝 달 포함 12개 달. 오늘이 1일이면 시작 달도 들어가 13개 달(허용한 예외)
+        // 시작일이 1일이 아니면 시작 달 제외 → 끝 달 포함 12개 달. 어제가 1일이면 시작 달도 들어가 13개 달(허용한 예외)
         int back = end.getDayOfMonth() == 1 ? InvestPrrtService.DEFAULT_PRD_MONTHS : InvestPrrtService.DEFAULT_PRD_MONTHS - 1;
         assertThat(body.path("utztnBgngYm").asText()).as("이용률 집계 시작 달 = 종료 달 − %d", back)
                 .isEqualTo(YearMonth.from(end).minusMonths(back).format(YM));

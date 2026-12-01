@@ -82,8 +82,8 @@
             <!-- 화면이 한 생성구분만 볼 때 좁힌다(대시보드 보고서 카드 = MANUAL).
                  null 이면 종전대로 전체다 — 기존 호출자(있다면)의 동작을 바꾸지 않는다.
                  ix_rptp_crt_type (crt_type, crt_ymd DESC) 를 정렬까지 함께 탄다. -->
-            <if test="crtType != null"> AND r.crt_type = #{crtType} </if>
-            <!-- 🔴 "남의 것" 만 뺀다. 조각은 report 네임스페이스에 두고 **FQ 로 include**
+            <if test="crtTypes != null and crtTypes.size() &gt; 0"> AND r.crt_type IN <foreach collection="crtTypes" item="t" open="(" separator="," close=")">#{t}</foreach> </if>
+            <!-- 🔴 요청 ①② — "남의 것" 만 뺀다. 조각은 report 네임스페이스에 두고 **FQ 로 include**
                  한다(복제하면 한쪽만 고쳐져 두 화면의 집합이 갈린다 — 카드는 목록의 축약이어야 한다).
                  🔴 ownerWhere 가 아니라 **ownerWhereRowwise** 다 — 여기 crtType 은 nullable 이고
                  OGNL 에서 `null != 'AUTO'` 가 true 라, ownerWhere 를 쓰면 crtType 미전송일 때
@@ -123,15 +123,26 @@
          🔴 COMPLETED 만 센다. FAILED 는 부분 적재라 "갱신됐다" 고 내세울 수 없다(청크 커밋분이 남아도
             그것은 완결된 갱신이 아니다).
          ⚠️ ended_dt 우선 — 데이터가 완성된 시각이다. 비정상 종료로 비어 있으면 started_dt 로 떨어진다.
-         ⚠️ 한 번도 안 돈 잡은 여기 결과에 없다 — 4행 고정은 서비스가 채운다. -->
+         ⚠️ 한 번도 안 돈 잡은 여기 결과에 없다 — 5행 고정은 서비스가 채운다. -->
     <select id="selectDataFreshness" resultType="jeju.datahub.dashboard.service.DataFreshnessItemVO">
         SELECT h.job_nm                                    AS job_nm,
-               max(coalesce(h.ended_dt, h.started_dt))     AS last_excn_dt
+               max(coalesce(h.ended_dt, h.started_dt))     AS crtr_dt
           FROM batch.tb_btch_excn_hstry h
          WHERE h.status = 'COMPLETED'
            AND h.job_nm IN
         <foreach item="jobNm" collection="jobNms" open="(" separator="," close=")">#{jobNm}</foreach>
          GROUP BY h.job_nm
+    </select>
+
+    <!-- 6) 데이터 최신 갱신일: 민원 경로(src_path)별 최신 적재일시.
+         ⚠️ load_dt 가 전부 NULL 이거나 민원이 없는 경로는 값이 없다 — 5행 고정은 서비스가 채운다. -->
+    <select id="selectCvlcptLastLoadDt" resultType="jeju.datahub.dashboard.service.CvlcptLoadDtVO">
+        SELECT c.src_path      AS src_path,
+               max(c.load_dt)  AS last_load_dt
+          FROM parking.tb_cvlcpt c
+         WHERE c.src_path IN
+        <foreach item="srcPath" collection="srcPaths" open="(" separator="," close=")">#{srcPath}</foreach>
+         GROUP BY c.src_path
     </select>
 
 </mapper>

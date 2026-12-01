@@ -48,7 +48,7 @@ import jeju.datahub.support.IntegrationLoginSupport;
  * "실제 커밋 + {@link #restoreSeed()} 수동 복원"을 쓴다.
  * ({@code MenuAuthrtIntegrationTest} · {@code ReportIntegrationTest} 와 같은 전략)
  *
- * <p>로컬 PostgreSQL({@code ./local.sh infra})을 그대로 쓴다 — 모든 프로파일이 PostgreSQL 이고 H2 는 없다.
+ * <p>로컬 PostgreSQL({@code docs/설치가이드.md} 1장의 DB)을 그대로 쓴다 — 모든 프로파일이 PostgreSQL 이고 H2 는 없다.
  * 시드({@code database/migrations/sql/seeding/10-TB_NOTI_ALERT.sql})가 적용된 상태를 전제로 한다
  * (기준 3행 · <b>수신자 0행 · 단계매핑 0행</b> · 알림 이력 18행 · 발송기록 0행).
  * 🔁 <b>2026-10-15 — 시드 수신자 12행이 걷혔다</b>(사용자 결정). 전부 {@code @jeju.go.kr} 더미라
@@ -1231,7 +1231,7 @@ class RiskNotiIntegrationTest {
         //    일어났다) 2020년에 행이 생길 일은 없어서 일부러 멀리 잡은 탐침이다.
         //    🔴 그래서 여기엔 구체적인 실데이터 범위를 적지 않는다 — 적으면 곧 낡는다
         //    (종전 주석 `실데이터는 2025-04-25~2025-12-31` 이 그렇게 낡았다).
-        //    지금 범위가 궁금하면 `./local.sh baseline` 을 돌린다.
+        //    지금 범위가 궁금하면 DB 에서 민원 테이블의 최소·최대 일자를 직접 조회한다.
         AlertPage empty = getAlerts("?from=2020-01-01&to=2020-01-02");
         assertThat(empty.totalElements).isZero();
         assertThat(empty.content).isEmpty();

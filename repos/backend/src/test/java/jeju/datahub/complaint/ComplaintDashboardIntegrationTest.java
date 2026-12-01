@@ -37,7 +37,7 @@ import jeju.datahub.complaint.service.RiskLevelCountVO;
  * {@code MenuAuthrtIntegrationTest} · {@code ReportIntegrationTest} 와 같은 전략). 다만 이 테스트는
  * <b>조회 전용</b>이라 DB 를 전혀 바꾸지 않는다 — 그래서 시드 복원({@code @AfterEach})도 두지 않는다.
  *
- * <p>로컬 PostgreSQL({@code ./local.sh infra})을 그대로 쓴다 — 모든 프로파일이 PostgreSQL 이고 H2 는 없다.
+ * <p>로컬 PostgreSQL({@code docs/설치가이드.md} 1장의 DB)을 그대로 쓴다 — 모든 프로파일이 PostgreSQL 이고 H2 는 없다.
  *
  * <p>🔴 <b>기대값을 상수로 박지 않는다.</b> 알림 시드 18행은 마이그레이션이, 민원 적재분은 배치가 소유하므로
  * 여기서 숫자를 굳히면 남의 변경에 이 테스트가 깨진다. 대신 <b>매퍼 SQL 과 같은 조건</b>을
@@ -91,7 +91,7 @@ class ComplaintDashboardIntegrationTest {
         seedEnd = queryDate("SELECT max(ocrn_dt)::date::text FROM parking.tb_risk_stp_noti_hstry");
 
         assertThat(seedStart)
-                .as("알림 시드가 비어 있다 — ./local.sh infra 로 10-TB_NOTI_ALERT.sql 시드를 적재하라")
+                .as("알림 시드가 비어 있다 — docs/설치가이드.md 1장대로 DB 를 초기화해 10-TB_NOTI_ALERT.sql 시드를 적재하라")
                 .isNotNull();
         assertThat(seedEnd).isNotNull();
 

@@ -14,6 +14,7 @@ import org.springframework.web.util.WebUtils;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Objects;
 import java.util.function.Function;
 
 /**
@@ -148,6 +149,12 @@ public class AgentTokenStore {
         }
         Object token = session.getAttribute(ATTR_ACCESS);
         if (!(token instanceof String value) || !StringUtils.hasText(value)) {
+            // access 는 없어도 refresh 가 남아 있으면 "없음" 이 아니라 "만료" 다.
+            //    교환 실패로 access 만 지웠거나(RefreshRetainedException) 로그인 때 교환이 실패해
+            //    refresh 만 담아 둔 경우(saveRefreshOnly) — 다음 요청이 갱신부터 시도한다.
+            if (session.getAttribute(ATTR_REFRESH) instanceof String r && StringUtils.hasText(r)) {
+                return new TokenLookup(TokenState.EXPIRED, null, null);
+            }
             return new TokenLookup(TokenState.ABSENT, null, null);
         }
         Instant expiresAt = (session.getAttribute(ATTR_EXPIRES) instanceof Instant at) ? at : null;
@@ -218,6 +225,47 @@ public class AgentTokenStore {
         }
     }
 
+    /**
+     * {@link #withToken} 에서 <b>사후 401 재시도만 뺀</b> 1회 실행. 챗 전송기({@code AgentChatSender})
+     * 전용이다 — 그쪽이 401·5xx·타임아웃을 합산 예산으로 직접 재시도한다.
+     *
+     * <p>🔴 챗 전송에 {@link #withToken} 을 쓰면 안 된다 — 401 재시도가 두 겹이 되어 같은 질문이 최대 2×3 회 나간다.
+     * 선제 갱신(만료·임박·refresh 만 남은 상태)은 그대로 한다.
+     */
+    public <T> T withTokenOnce(HttpSession session, Function<String, T> call) {
+        return call.apply(acquire(session));
+    }
+
+    /** 갱신 수단이 있는가(없으면 401 은 재시도 대상이 아니다 — 종전 동작). */
+    public boolean canRefresh() {
+        return tokenRefresher != null;
+    }
+
+    /**
+     * upstream 401 을 받은 뒤의 갱신. {@link #withToken} 의 사후 갱신과 같은 경로
+     * (세션 뮤텍스·이미 갱신됐으면 그 토큰 재사용)를 탄다. 실패하면 503 {@code AGENT_TOKEN_UNAVAILABLE}.
+     *
+     * @param staleToken 401 을 받은 토큰
+     * @return 새 access_token
+     */
+    public String refreshAfterUnauthorized(HttpSession session, String staleToken) {
+        return refreshOrFail(session, staleToken);
+    }
+
+    /** 토큰 확보 + 선제 갱신 — {@link #withToken} ①②와 같은 판정이다. */
+    private String acquire(HttpSession session) {
+        TokenLookup lookup = currentToken(session);
+        if (lookup.state() == TokenState.ABSENT) {
+            throw new AgentApiException(Code.AGENT_TOKEN_UNAVAILABLE);
+        }
+        String token = lookup.token();
+        if (lookup.state() == TokenState.EXPIRED
+                || (tokenRefresher != null && dueSoon(lookup.expiresAt()))) {
+            token = refreshOrFail(session, token);
+        }
+        return token;
+    }
+
     /** 남은 수명이 {@link #REFRESH_SKEW} 안이면 참. 만료 시각을 모르면(=null) 거짓(=선제 갱신 안 함). */
     private static boolean dueSoon(Instant expiresAt) {
         return expiresAt != null && Instant.now().isAfter(expiresAt.minus(REFRESH_SKEW));
@@ -252,7 +300,7 @@ public class AgentTokenStore {
         synchronized (WebUtils.getSessionMutex(session)) {
             TokenLookup now = currentToken(session);
             if (now.state() == TokenState.VALID
-                    && !now.token().equals(staleToken)
+                    && !Objects.equals(now.token(), staleToken)   // refresh 만 있던 상태면 staleToken 이 null 이다
                     && !dueSoon(now.expiresAt())) {
                 log.debug("[agent-token] 다른 요청이 이미 갱신했다 — 갱신 없이 그 토큰을 쓴다.");
                 return now.token();
@@ -278,6 +326,16 @@ public class AgentTokenStore {
         OAuth2AccessTokenResponse res;
         try {
             res = refresher.refresh(session, refreshValue);
+        } catch (TokenRefresher.RefreshRetainedException e) {
+            // 교환만 실패했다. access 만 비우고 refresh 는 (회전됐다면 새 값으로) 남긴다 —
+            //    다음 요청이 재로그인 없이 다시 교환한다. 🔴 값·메시지는 남기지 않는다.
+            log.warn("[agent-token] 갱신 실패(교환) — access 만 비우고 refresh 는 보존한다. cause={}",
+                    e.getCause() == null ? "-" : e.getCause().getClass().getSimpleName());
+            clearAccess(session);
+            if (StringUtils.hasText(e.getCurrentRefresh())) {
+                session.setAttribute(ATTR_REFRESH, e.getCurrentRefresh());
+            }
+            throw new AgentApiException(Code.AGENT_TOKEN_UNAVAILABLE);
         } catch (RuntimeException e) {
             // 🔴 값도, 예외 메시지도 남기지 않는다 — 타입 이름만 옮긴다.
             log.warn("[agent-token] 갱신 실패 — 세션 토큰을 비운다. cause={}", e.getClass().getSimpleName());
@@ -313,5 +371,30 @@ public class AgentTokenStore {
         session.removeAttribute(ATTR_ACCESS);
         session.removeAttribute(ATTR_EXPIRES);
         session.removeAttribute(ATTR_REFRESH);
+    }
+
+    /** access·만료만 지운다(refresh 보존). 교환만 실패했을 때 쓴다. */
+    void clearAccess(HttpSession session) {
+        if (session == null) {
+            return;
+        }
+        session.removeAttribute(ATTR_ACCESS);
+        session.removeAttribute(ATTR_EXPIRES);
+    }
+
+    /**
+     * access 없이 refresh 만 담는다. 로그인 콜백에서 agent 교환이 실패했을 때 쓴다.
+     *
+     * <p>종전에는 아무것도 담지 않아 재로그인 전까지 AI 가 503 이었다. 이제 다음 AI 요청이 이 refresh 로
+     * 갱신(= 재교환)부터 시도한다({@link #currentToken} 이 이 상태를 {@code EXPIRED} 로 본다).
+     * 빈 값이면 아무것도 하지 않는다(OIDC 응답에 refresh 가 없던 시기와 같은 동작).
+     */
+    public void saveRefreshOnly(HttpSession session, String refreshToken) {
+        if (session == null || !StringUtils.hasText(refreshToken)) {
+            return;
+        }
+        clearAccess(session);
+        session.setAttribute(ATTR_REFRESH, refreshToken);
+        log.debug("[agent-token] refresh 만 보관 — 다음 요청이 갱신부터 시도한다.");
     }
 }

@@ -42,6 +42,10 @@ import jeju.datahub.auth.service.AuthProperties;
  * OIDC 경로는 교환 토큰({@code dhub2-manager})을 넘긴다 — 401 이면 이상 신호다.
  * 로그 레벨은 INFO 그대로 둔다(비밀번호 경로가 같은 메서드를 쓰므로 레벨을 바꾸면 그쪽 의미가 바뀐다).
  *
+ * <h2>비밀번호 로그인은 부서({@code groups})도 여기서 읽는다</h2>
+ * {@link #injectTypeAndDept} — 같은 {@code /me} 응답의 {@code groups} 로 부서 claim 을 덮어쓴다. 조회 실패·부재면
+ * {@code /userinfo} 의 {@code groups} 가 그대로 쓰인다. 🔴 OIDC 경로는 여전히 {@link #injectType} 만 부른다(부서는 {@code /userinfo}).
+ *
  * <h2>🔴 응답 전문을 로그에 남기지 않는다</h2>
  * 응답에는 이름·이메일·아바타까지 들어 있다. 남기는 것은 <b>{@code type} 값과 상태코드</b>뿐이다.
  *
@@ -128,6 +132,80 @@ public class DhubUserProfileClient {
      * @return {@code type} 값. 끄는 스위치·401·타임아웃·필드 부재는 모두 {@link Optional#empty()}
      */
     public Optional<String> fetchType(String accessToken) {
+        return fetchProfile(accessToken).flatMap(this::typeOf);
+    }
+
+    /**
+     * 비밀번호 로그인 전용 — {@code /me} 를 <b>한 번</b> 불러 {@code type} 주입과 부서({@code groups}) 덮어쓰기를 함께 한다.
+     *
+     * <p>{@code type} 은 {@link #injectType} 과 같은 규칙(이미 있으면 덮어쓰지 않는다)이다.
+     * 부서는 <b>{@code /me} 의 {@code groups} 가 정본</b>이다 — 값이 있으면 {@code /userinfo} 가 준 claim 을 덮어쓴다.
+     * {@code /me} 조회 실패·필드 부재·예상 밖 형식이면 claim 을 건드리지 않는다 → {@code /userinfo} 값이 그대로 쓰인다
+     * (그것도 없으면 sync 가 기존 부서를 유지한다). 판정은 {@code AuthUserSyncServiceImpl.resolveDeptCd} 가 그대로 한다.
+     *
+     * @param claims      가변 claim 맵
+     * @param accessToken Manager 가 발급한 access token (비밀번호 로그인 토큰)
+     */
+    public void injectTypeAndDept(Map<String, Object> claims, String accessToken) {
+        if (claims == null) {
+            return;
+        }
+        Optional<Map<String, Object>> profile = fetchProfile(accessToken);
+
+        String typeKey = props.getRoleClaim();
+        if (!claims.containsKey(typeKey)) {
+            profile.flatMap(this::typeOf).ifPresent(value -> claims.put(typeKey, value));
+        }
+
+        String deptKey = props.getDeptClaim();
+        if (profile.isEmpty()) {
+            log.info(LOG_TAG + "부서 — /me 조회 불가, userinfo '{}' 를 쓴다 (source=userinfo)", deptKey);
+            return;
+        }
+        Object raw = profile.get().get(deptKey);
+        if (raw == null) {
+            log.info(LOG_TAG + "부서 — /me 응답에 '{}' 이(가) 없다, userinfo 값을 쓴다 (source=userinfo)", deptKey);
+            return;
+        }
+        if (!isTextOrTextList(raw)) {
+            // 🔴 객체 배열 등을 그대로 넘기면 toString 이 dept_cd 로 등재된다 — 막고 형식만 남긴다.
+            log.warn(LOG_TAG + "부서 — /me '{}' 형식이 예상 밖이다 (javaType={}), userinfo 값을 쓴다 (source=userinfo)",
+                    deptKey, raw.getClass().getSimpleName());
+            return;
+        }
+        claims.put(deptKey, raw);
+        log.info(LOG_TAG + "부서 — /me '{}' = {} (source=me)", deptKey, raw);
+    }
+
+    /** 문자열 또는 문자열(·null)만 든 배열인가 — sync 의 해체가 다룰 수 있는 모양. */
+    private static boolean isTextOrTextList(Object raw) {
+        if (raw instanceof String) {
+            return true;
+        }
+        if (raw instanceof java.util.Collection<?> c) {
+            return c.stream().allMatch(e -> e == null || e instanceof String);
+        }
+        return false;
+    }
+
+    /** 응답 맵에서 {@code type} 을 꺼낸다. 🔴 빈 문자열도 값이다. */
+    private Optional<String> typeOf(Map<String, Object> body) {
+        String key = props.getRoleClaim();
+        Object value = body.get(key);
+        if (value == null) {
+            log.info(LOG_TAG + "응답에 '{}' 이(가) 없다 — 기존 롤을 유지한다.", key);
+            return Optional.empty();
+        }
+        log.info(LOG_TAG + "'{}' = \"{}\"", key, value);
+        return Optional.of(value.toString());
+    }
+
+    /**
+     * {@code GET {issuer}{profile-endpoint}} 를 Bearer 로 호출해 응답 맵을 돌려준다. 실패는 전부 삼킨다.
+     *
+     * @return 응답 맵(본문이 비면 빈 맵). 끄는 스위치·401·타임아웃·오류는 {@link Optional#empty()}
+     */
+    private Optional<Map<String, Object>> fetchProfile(String accessToken) {
         String endpoint = props.getProfileEndpoint();
         if (!StringUtils.hasText(endpoint)) {
             return Optional.empty();    // 끄는 스위치 — 호출 자체를 건너뛴다
@@ -141,7 +219,6 @@ public class DhubUserProfileClient {
             return Optional.empty();
         }
 
-        String key = props.getRoleClaim();
         // 🔴 한시적 진단 로그(스위치 OFF 면 찍지 않는다). 아래 "응답 전문 금지" 의 의도적 예외다.
         boolean diag = props.isDiagLogEnabled();
         AuthDiagLog.meRequest(diag, target.toString(), accessToken);
@@ -154,13 +231,7 @@ public class DhubUserProfileClient {
                     .body(JSON_MAP);
             AuthDiagLog.meResponse(diag, elapsedMs(started), body);
             // 🔴 응답 전문을 찍지 않는다 — 이름·이메일·아바타가 들어 있다.
-            Object value = (body == null) ? null : body.get(key);
-            if (value == null) {
-                log.info(LOG_TAG + "응답에 '{}' 이(가) 없다 — 기존 롤을 유지한다.", key);
-                return Optional.empty();
-            }
-            log.info(LOG_TAG + "'{}' = \"{}\"", key, value);
-            return Optional.of(value.toString());
+            return Optional.of(body == null ? Map.of() : body);
         } catch (HttpClientErrorException.Unauthorized e) {
             AuthDiagLog.meFailure(diag, 401, elapsedMs(started), e.getResponseBodyAsString(), e.getClass().getSimpleName());
             // 🔴 INFO 다 — OIDC 브로커 토큰은 이 API 에서 401 이 정상 경로였다.

@@ -14,11 +14,13 @@ import jeju.datahub.batch.collect.ParkingObservationHash;
 public class PkltSftyChckItemWriter implements ItemWriter<PkltSftyChckRow>, StepExecutionListener {
     static final String SEED_RGTR_ID = "admin";
     static final String BATCH_RGTR_ID = "BATCH";
-    static final String UPSERT = """
+    private static final String INSERT = """
             INSERT INTO parking.tb_pklt_sfty_chck
                 (pklt_id, chck_ymd, chck_prd_cd, sfty_chck_type_cd, sfty_chck_rslt_cd, rmrk_cn,
                  rgtr_id, reg_dt, load_dt, btch_excn_id, src_hash, src_json)
-            VALUES (?, ?, ?, ?, ?, ?, 'BATCH', now(), now(), ?, ?, ?::jsonb)
+            SELECT ?, to_char(collection.load_dt, 'YYYYMMDD'), ?, 'REGULAR', ?, ?,
+                   'BATCH', now(), collection.load_dt, ?, ?, ?::jsonb
+              FROM (SELECT CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Seoul' AS load_dt) AS collection
             ON CONFLICT (btch_excn_id, src_hash) DO NOTHING
             """;
     private final JdbcTemplate jdbc;
@@ -26,11 +28,10 @@ public class PkltSftyChckItemWriter implements ItemWriter<PkltSftyChckRow>, Step
     public PkltSftyChckItemWriter(DataSource dataSource) { jdbc = new JdbcTemplate(dataSource); }
     @Override public void beforeStep(StepExecution step) { executionId = step.getJobExecutionId(); }
     @Override public void write(Chunk<? extends PkltSftyChckRow> chunk) {
-        jdbc.batchUpdate(UPSERT, chunk.getItems().stream().map(r -> {
+        jdbc.batchUpdate(INSERT, chunk.getItems().stream().map(r -> {
             String payload = r.srcJson();
             String hashInput = payload == null ? r.toString() : payload;
-            return new Object[] {r.pkltId(), r.chckYmd(), r.chckPrdCd(), r.sftyChckTypeCd(),
-                    r.sftyChckRsltCd(), r.rmrkCn(), executionId,
+            return new Object[] {r.pkltId(), r.chckPrdCd(), r.sftyChckRsltCd(), r.rmrkCn(), executionId,
                     ParkingObservationHash.of(r.pkltId(), hashInput), payload};
         }).toList());
     }

@@ -1,8 +1,8 @@
 /*
  * 민원현황(GIS) §8 — "부정 민원 상위 지역" 카드.
  *
- * 결정 (2026-08-21):
- *   - 정렬: negativeRatio DESC, emdCd ASC tie-breaker (2026-09-04 갱신으로 SQL 에서 정렬).
+ * 가이드 §8 결정 (2026-08-21):
+ *   - 정렬: negativeRatio DESC, negativeCount DESC, emdCd ASC tie-breaker (SQL 에서 정렬 · 2026-11-25 부정 건수 동률 기준 추가).
  *   - 색상: §3 KPI sentimentDist / PDF section 4 의 3색 막대와 동일 색 재사용.
  *   - 기본 5행, 더보기 시 최대 15행 (§7과 동일 패턴).
  *   - 부정 비율 산식 = negativeCount / (positive + neutral + negative). NULL 행 제외.

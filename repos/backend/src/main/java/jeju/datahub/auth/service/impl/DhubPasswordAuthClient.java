@@ -299,7 +299,9 @@ public class DhubPasswordAuthClient {
         //    🔴 신원 검증(⑥)이 끝난 뒤에 부른다 — 검증 전 토큰으로 외부를 찌르지 않는다.
         //    🔴 sync(claims) 는 claim 맵만 보는 계약 그대로다 — audience 가 풀려 claim 으로 오면
         //       이 한 줄만 걷어내면 된다. 실패는 전부 삼켜져 기존 롤이 유지된다.
-        profileClient.injectType(claims, accessToken);
+        //    같은 /me 응답의 groups 로 부서 claim 도 덮어쓴다(비밀번호 로그인 한정 — /me 가 부서 정본).
+        //       /me 실패·groups 부재면 위 /userinfo 의 groups 가 그대로 쓰인다.
+        profileClient.injectTypeAndDept(claims, accessToken);
 
         // 🔴 남기는 것은 수명과 쿠키 유무뿐이다.
         log.info(LOG_TAG + "인증 성공 — 수명={}초, 갱신쿠키={}",

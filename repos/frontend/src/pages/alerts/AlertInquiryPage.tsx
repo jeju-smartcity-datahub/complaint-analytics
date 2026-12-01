@@ -14,7 +14,7 @@ import {
   type RiskCriteriaItem,
 } from '../../api/alerts'
 import { fetchRegions, type RegionItem } from '../../api/regions'
-import { toYmd, validateRange } from '../../lib/dateRange'
+import { daysUntilYesterday, recentMonthsUntilYesterday, validateRange } from '../../lib/dateRange'
 import SrLabel from '../../components/common/SrLabel'
 
 /*
@@ -38,9 +38,7 @@ import SrLabel from '../../components/common/SrLabel'
  *     단계 칸에는 위험단계 배지만 찍는다. 갱신 API 도 없다(범위 밖 #9) —
  *     눌러도 바뀌지 않으므로 버튼이 아니라 배지로 렌더한다
  *   - 조회 중 / 조회 실패(+ `다시 시도`) 상태 표시 (시안은 정적 목데이터라 실패 경로가 없다)
- *   - **첫 진입 기간이 `어제`** 다(시안은 `최근 3개월`). 알림은 배치가 전일 민원을 판정해 만드는 것이라
- *     운영자가 먼저 볼 것이 "어제 뜬 알림" 이고, 상단 알림 벨도 전일 하루치를 보여 준다.
- *     자세한 근거는 `DEFAULT_PERIOD` 주석 참조
+ *   - **첫 진입 기간이 `최근 1개월`** 이다(시안은 `최근 3개월`). 자세한 근거는 `DEFAULT_PERIOD` 주석 참조
  *
  * 목록 순서는 서버 정렬(`ocrn_dt DESC, noti_id DESC`)을 그대로 따르고 프론트에서 재정렬하지 않는다.
  */
@@ -70,16 +68,12 @@ const PERIODS = [
 type PeriodKey = (typeof PERIODS)[number]['key']
 
 /**
- * 첫 진입 기간 — **`어제`** 다.
+ * 첫 진입 기간 — **`최근 1개월`** 이다(화면 공통 기본 기간).
  *
- * 🔴 시안은 `최근 3개월` 이지만 의도적으로 다르게 간다. 알림은 배치가 매일 02:00 에 **전일** 민원을
- * 판정해 만드는 것이라 운영자가 가장 먼저 볼 것은 "어제 뜬 알림" 이다.
- * 상단 알림 벨도 전일 하루치를 보여 주고 `전체보기` 로 이 화면에 오므로,
- * 기본이 3개월이면 팝오버에서 넘어온 순간 기준이 갈려 같은 알림을 다시 찾아야 한다.
- *
- * ⚠️ 기간을 넓혀 보려면 세그먼트에서 `최근 1주일`·`최근 1개월`·`최근 3개월` 을 고르면 된다.
+ * ⚠️ 상단 알림 벨은 전일 하루치를 보여 주므로, 벨의 `전체보기` 로 들어오면 이 화면이 더 넓은 기간을 보인다.
+ * 전일 알림만 보려면 세그먼트에서 `어제` 를 고른다.
  */
-const DEFAULT_PERIOD: PeriodKey = 'yesterday'
+const DEFAULT_PERIOD: PeriodKey = '1'
 
 /** 조회 기간 (yyyy-MM-dd). 서버가 `from` 을 00:00:00, `to` 를 **23:59:59 까지** 펼친다. */
 interface DateRange {
@@ -87,22 +81,14 @@ interface DateRange {
   to: string
 }
 
-/** 기간 세그먼트 → 실제 조회 구간. 시안과 달리 기준 시각이 고정 목데이터가 아니라 **오늘**이다. */
+/**
+ * 기간 세그먼트 → 실제 조회 구간. 시안과 달리 기준 시각이 고정 목데이터가 아니라 **어제**다(분석 화면 공통 기준일).
+ * `최근 1주일` = 어제까지 7일(민원현황 `WEEK` 과 같다) · `최근 N개월` = 어제 기준 N개월(`recentMonthsUntilYesterday`).
+ */
 function periodRange(period: PeriodKey): DateRange {
-  const today = new Date()
-
-  if (period === 'yesterday') {
-    const yesterday = new Date(today)
-    yesterday.setDate(yesterday.getDate() - 1)
-    const ymd = toYmd(yesterday)
-    return { from: ymd, to: ymd }
-  }
-
-  const start = new Date(today)
-  if (period === 'week') start.setDate(start.getDate() - 7)
-  else start.setMonth(start.getMonth() - Number(period))
-
-  return { from: toYmd(start), to: toYmd(today) }
+  if (period === 'yesterday') return daysUntilYesterday(1)
+  if (period === 'week') return daysUntilYesterday(7)
+  return recentMonthsUntilYesterday(Number(period))
 }
 
 /** 화면이 들고 있는 필터 상태. `''` 는 전부 `전체`(= 파라미터 미전송)를 뜻한다. */
@@ -211,8 +197,7 @@ export default function AlertInquiryPage() {
 
   // ── 날짜 팝오버 ──
   const [dateOpen, setDateOpen] = useState(false)
-  // 첫 진입 기간(어제)을 그대로 채워 둔다 — 빈 칸으로 두면 `적용` 이 눌리지 않는 상태로 열린다.
-  // `어제` 는 from·to 가 같은 날이라 팝오버가 그 하루로 열린다.
+  // 첫 진입 기간(최근 1개월)을 그대로 채워 둔다 — 빈 칸으로 두면 `적용` 이 눌리지 않는 상태로 열린다.
   const [fromInput, setFromInput] = useState(() => periodRange(DEFAULT_PERIOD).from)
   const [toInput, setToInput] = useState(() => periodRange(DEFAULT_PERIOD).to)
   const datePickRef = useRef<HTMLDivElement>(null)

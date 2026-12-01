@@ -20,7 +20,7 @@ import lombok.ToString;
  *       그 초과 = 수요가 면수 초과). 표시는 ÷100 점수 소수 첫째 자리 (occ 0.85 → 8500 → 85점 · H 1.597 → 159.7점 ·
  *       2026-10-08 점수 환산 ⑩ · 상한 해제 ⑪). 점수 = 지수 × 100 이라 원 지수 필드를 따로 두지 않는다</li>
  *   <li>{@code grade} — 선택한 분류방법의 등급</li>
- *   <li>{@code cntrPoiNm} — 생활권 폴백 구역명({@code {읍면동명} 격자 {gridCd}})</li>
+ *   <li>{@code cntrPoiNm} — 생활권 폴백 구역명({@code {읍면동명}} — 격자코드 제거)</li>
  * </ul>
  *
  * <p>⚠️ {@code crdnCnt}·{@code excsPrkPrsmpVl} 은 <b>임시 이름</b>이다(데이터표준사전 대조 대상).

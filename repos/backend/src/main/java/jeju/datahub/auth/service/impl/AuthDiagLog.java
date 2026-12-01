@@ -16,7 +16,8 @@ import java.util.Map;
 
 /**
  * 🔴 한시적 진단 로그 — 운영서버에서 {@code /userinfo}·{@code /revoke}·토큰 교환·Manager {@code /me}
- * 가 주고받는 값을 확인한 뒤
+ * 와 OIDC 콜백 단계(state 대조·코드 교환·id_token·sync)가 주고받는 값을 확인한 뒤
+ * (토큰 엔드포인트 HTTP 원문은 {@link AuthDiagHttpInterceptor})
  * <b>걷어낸다</b>. 스위치 {@code app.auth.diag-log-enabled}(env {@code AUTH_DIAG_LOG}, 기본 false).
  *
  * <p>🔴 <b>토큰 원문은 남기지 않는다</b>("토큰 값은 어떤 레벨로도 남기지 않는다" — 한때 원문을 찍던
@@ -100,7 +101,11 @@ public final class AuthDiagLog {
         if (!on) {
             return;
         }
-        log.info(TAG + "me 응답 status=200 elapsedMs={} body={}", elapsedMs, truncate(String.valueOf(body)));
+        // 키 목록·groups 는 절단하지 않는다 — 본문이 길어 300자에서 잘려도 "groups 가 오는가" 는 판정되게.
+        Object keys = (body instanceof Map<?, ?> m) ? m.keySet() : "-";
+        Object groups = (body instanceof Map<?, ?> m) ? (m.containsKey("groups") ? m.get("groups") : "(absent)") : "-";
+        log.info(TAG + "me 응답 status=200 elapsedMs={} keys={} groups={} body={}",
+                elapsedMs, keys, groups, truncate(String.valueOf(body)));
     }
 
     /** {@code /me} 실패. status 를 모르면(전송 오류) null. */
@@ -110,6 +115,78 @@ public final class AuthDiagLog {
         }
         log.info(TAG + "me 실패 status={} elapsedMs={} body={} cause={}",
                 status == null ? "-" : status, elapsedMs, truncate(body), cause);
+    }
+
+    // ------------------------------------------------------------------ 로그인 흐름 (OIDC 콜백)
+
+    /** 인가 URL 발급. state·challenge 는 지문만 — {@code on} 일 때만. */
+    public static void authorizeIssued(boolean on, String authorizationUri, String clientId, String redirectUri,
+                                       String scope, String state, String challenge) {
+        if (!on) {
+            return;
+        }
+        log.info(TAG + "authorize-url 발급 uri={} client_id={} redirect_uri={} scope=[{}] stateFp={} "
+                        + "stateLen={} codeChallengeFp={} method=S256",
+                authorizationUri, clientId, redirectUri, scope, fingerprint(state),
+                state == null ? 0 : state.length(), fingerprint(challenge));
+    }
+
+    /** 콜백 수신 — 검증 <b>전에</b> 찍어 실패 원인(state 불일치·만료·verifier 부재)을 가를 수 있게 한다. */
+    public static void callbackReceived(boolean on, String code, String state, String sessionState,
+                                        boolean verifierPresent, java.time.Instant issuedAt,
+                                        java.util.Set<String> bodyKeys) {
+        if (!on) {
+            return;
+        }
+        String ageSec = issuedAt == null ? "-"
+                : String.valueOf(java.time.Duration.between(issuedAt, java.time.Instant.now()).getSeconds());
+        log.info(TAG + "callback 수신 bodyKeys={} codeFp={} codeLen={} stateFp={} sessionStateFp={} stateMatch={} "
+                        + "verifier={} authzAgeSec={}",
+                bodyKeys, fingerprint(code), code == null ? 0 : code.length(), fingerprint(state),
+                fingerprint(sessionState), sessionState != null && sessionState.equals(state),
+                verifierPresent ? "present" : "absent", ageSec);
+    }
+
+    /** 코드 교환 결과 요약 — access 는 지문·claim, refresh·id_token 은 유무와 지문만. */
+    public static void codeExchanged(boolean on, String tokenType, Object scopes, java.time.Instant issuedAt,
+                                     java.time.Instant expiresAt, String accessToken, String refreshToken,
+                                     String idToken, java.util.Set<String> additionalKeys) {
+        if (!on) {
+            return;
+        }
+        String expiresIn = (issuedAt == null || expiresAt == null) ? "-"
+                : java.time.Duration.between(issuedAt, expiresAt).getSeconds() + "s";
+        log.info(TAG + "code 교환 결과 tokenType={} scope={} expiresIn={} accessFp={} accessClaims={} "
+                        + "refresh={} refreshFp={} idToken={} idTokenFp={} additionalKeys={}",
+                tokenType, scopes, expiresIn, fingerprint(accessToken), tokenClaims(accessToken),
+                refreshToken == null ? "absent" : "present", fingerprint(refreshToken),
+                idToken == null ? "absent" : "present", fingerprint(idToken), additionalKeys);
+    }
+
+    /** 검증된 id_token 의 claim 전체. 개인정보가 섞인다 — {@code on} 일 때만. */
+    public static void idTokenClaims(boolean on, Map<String, Object> claims) {
+        if (!on) {
+            return;
+        }
+        log.info(TAG + "id_token claims={}", claims);
+    }
+
+    /** sync 에 넘기는 병합 claim(id_token + userinfo + type 주입). 개인정보가 섞인다 — {@code on} 일 때만. */
+    public static void syncInput(boolean on, Map<String, Object> claims) {
+        if (!on) {
+            return;
+        }
+        log.info(TAG + "sync 입력 claims={}", claims);
+    }
+
+    /** 로그인 확정 결과 — 우리 DB 기준 사용자·롤과 교환 토큰 확보 여부. */
+    public static void loginResult(boolean on, String userId, String authrtCd, boolean managerExchanged,
+                                   boolean agentSaved) {
+        if (!on) {
+            return;
+        }
+        log.info(TAG + "login 결과 userId={} userAuthrtCd={} managerExchange={} agentToken={}",
+                userId, authrtCd, managerExchanged ? "ok" : "failed", agentSaved ? "saved" : "not-saved");
     }
 
     // ------------------------------------------------------------------ 부품

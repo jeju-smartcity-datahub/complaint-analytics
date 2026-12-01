@@ -61,14 +61,26 @@
                a.ctr_lat, a.ctr_lot,                                     <!-- 격자 중심 (표시·저장 · POI 구역명 조회용 — 개정) -->
                ST_AsGeoJSON(a.bndry_geom) AS ring_json,                  <!-- 꼭짓점 링 -->
                t.dtl_json::text AS dtl_json,                             <!-- 세부 내역 -->
-               ad.emd_nm,
+               coalesce(ad.emd_nm, nr.emd_nm) AS emd_nm,                 <!-- 바다 셀은 최근접 행정동 -->
                CASE WHEN zc.zone_nm_src IN ('POI', 'REVERSE_GEOCODE')
                     THEN zc.zone_nm END AS cache_zone_nm                 <!-- 셀 구역명 (없으면 서비스가 폴백) -->
           FROM agg a
           LEFT JOIN top2 t ON t.grid_cd = a.grid_cd
-          LEFT JOIN parking.tb_admdst ad                                 <!-- 폴백 구역명 재료 -->
-                 ON ST_Contains(ad.bndry_geom,
-                                ST_SetSRID(ST_MakePoint(a.ctr_lot, a.ctr_lat), 4326))
+          <!-- 폴백 구역명 재료 — 중심이 들어가는 행정동(GiST 인덱스).
+               바다처럼 어디에도 안 들어가면 가장 가까운 행정동(nr — 그런 셀만 KNN 을 탄다.
+               전 셀에 KNN 을 걸면 폴리곤 거리 계산이 셀마다 돌아 느리다). 동점은 코드 오름차순. -->
+          LEFT JOIN LATERAL (
+                SELECT a2.emd_nm
+                  FROM parking.tb_admdst a2
+                 WHERE ST_Contains(a2.bndry_geom, ST_SetSRID(ST_MakePoint(a.ctr_lot, a.ctr_lat), 4326))
+                 ORDER BY a2.emd_cd
+                 LIMIT 1) ad ON true
+          LEFT JOIN LATERAL (
+                SELECT a3.emd_nm
+                  FROM parking.tb_admdst a3
+                 WHERE ad.emd_nm IS NULL
+                 ORDER BY a3.bndry_geom &lt;-&gt; ST_SetSRID(ST_MakePoint(a.ctr_lot, a.ctr_lat), 4326), a3.emd_cd
+                 LIMIT 1) nr ON true
           LEFT JOIN parking.tb_zone_nm_cache zc                          <!-- PK (lat_key, lot_key) 라 최대 1행 -->
                  ON zc.lat_key = round(a.ctr_lat, 5)                     <!-- TB_GRID numeric → numeric round(HALF_UP 과 같다) -->
                 AND zc.lot_key = round(a.ctr_lot, 5)

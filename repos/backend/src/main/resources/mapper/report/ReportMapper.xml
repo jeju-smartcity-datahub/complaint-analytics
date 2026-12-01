@@ -58,13 +58,15 @@
 
     <!-- ① 보고서 목록·총건수 전용 — crtType 이 **반드시 들어온다**(ReportController 가 필수 파라미터로 받는다)
          AUTO 는 ③ 판정식으로, MANUAL·AI 는 생성자 본인으로 좁힌다.
+         crtTypes 는 목록이다(직접 생성 탭 = MANUAL,AI). 🔴 AUTO 는 컨트롤러가 단독만 허용한다 —
+            섞이면 이 조각이 AUTO 판정식 하나만 골라 MANUAL·AI 행이 배포 부서 규칙으로 새어 나간다.
          🔴 ownerId 가 null 이면(미인증) 아무것도 보이지 않는 게 맞다 — '전체 공개' 로 열지 않는다.
             1=0 으로 끊는다. 운영 체인은 401 이 먼저라 도달하지 않는 방어선이다.
             (test 프로파일 permitAll 체인에서는 principal 이 null 로 들어오므로 실제로 도달한다) -->
     <sql id="ownerWhere">
         <choose>
             <when test="ownerId == null">AND 1 = 0</when>
-            <when test="crtType == 'AUTO'">AND <include refid="jeju.datahub.report.service.impl.ReportMapper.autoVisible"/></when>
+            <when test="crtTypes.contains('AUTO')">AND <include refid="jeju.datahub.report.service.impl.ReportMapper.autoVisible"/></when>
             <otherwise>AND r.creatr_id = #{ownerId}</otherwise>
         </choose>
     </sql>
@@ -131,7 +133,7 @@
           LEFT JOIN parking.tb_dept   dp ON dp.dept_cd = r.crltn_dept_cd
           LEFT JOIN parking.tb_com_cd at ON at.group_cd='ANLS_TYPE_CD'     AND at.cd_vl = e.anls_type_cd
           LEFT JOIN parking.tb_com_cd st ON st.group_cd='RPTP_STTS_CD'     AND st.cd_vl = r.stts_cd
-         WHERE r.crt_type = #{crtType}
+         WHERE r.crt_type IN <foreach collection="crtTypes" item="t" open="(" separator="," close=")">#{t}</foreach>
            <include refid="ownerWhere"/>   <!-- MANUAL·AI 는 내 것만. AUTO 는 배포 부서·ALL·관리자 -->
            <include refid="listFilterWhere"/>   <!-- 보고서명·출처·생성일. ownerWhere 뒤 AND 만 -->
          ORDER BY r.crt_ymd DESC, r.rptp_id DESC
@@ -155,7 +157,7 @@
     <select id="selectReportCount" resultType="int">
         SELECT count(*) FROM parking.tb_rptp r
           LEFT JOIN parking.tb_anls_excn e ON e.excn_id = r.excn_id
-         WHERE r.crt_type = #{crtType}
+         WHERE r.crt_type IN <foreach collection="crtTypes" item="t" open="(" separator="," close=")">#{t}</foreach>
            <include refid="ownerWhere"/>
            <include refid="listFilterWhere"/>   <!-- 목록과 같은 조각 -->
     </select>

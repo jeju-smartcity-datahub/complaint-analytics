@@ -146,7 +146,7 @@ export default function HotspotSettingPanel({
   return (
     <div className="card sim-panel sim-panel--left" style={{ zIndex: coeffOpen ? 1200 : undefined }}>
       <div style={TITLE_ROW}>
-        <h2 className="sim-panel__title" style={{ margin: 0, fontSize: 18, whiteSpace: 'nowrap' }}>
+        <h2 className="sim-panel__title" style={{ margin: 0, fontSize: 16, whiteSpace: 'nowrap' }}>
           불법 주차 집중 구역 분석 설정
         </h2>
 

@@ -50,7 +50,7 @@ import jeju.datahub.analysis.service.impl.ZoneRcmdtnTrendCountVO;
  * {@code TB_ADMDST} 기준 {@code LEFT JOIN} 의 행 수, {@code map-underscore-to-camel-case} 로 가는
  * 컬럼 → VO 필드 매핑.
  *
- * <p>로컬 PostgreSQL({@code ./local.sh infra})을 그대로 쓴다. 전부 {@code SELECT} 이고
+ * <p>로컬 PostgreSQL({@code docs/설치가이드.md} 1장의 DB)을 그대로 쓴다. 전부 {@code SELECT} 이고
  * {@code @Transactional} 로 감싸 DB 를 바꾸지 않는다({@code WebEnvironment.MOCK} 이라 포트를 열지
  * 않으므로 롤백이 실제로 걸린다 — {@code RANDOM_PORT} 테스트들과 다른 점이다).
  *

@@ -16,15 +16,12 @@ import jeju.datahub.agent.service.impl.AgentReportExtractor.Extracted;
 /**
  * {@link AgentReportExtractor} 단위 테스트.
  *
- * <p>테스트 케이스: 영역 0·1·2개 / START 만 있음 / 펜스 포함 / {@code START:} 접두 유무 /
- * 1MB 초과 / {@code <title>}·{@code <h1>}·둘 다 없음 / 영역 앞뒤 일반 텍스트 보존 / 실 샘플.
- * 위험 태그 제거 / {@code <head><title>} 제목이 새니타이즈 뒤에도 유지.
+ * <p>영역 = 줄 첫머리 {@code <!DOCTYPE html}/{@code <html} ~ {@code </html>}(펜스 포함). 마커 방식은 폐지.
+ * 케이스: 영역 0·1·2개 / {@code </html>} 없음 / 펜스 / 대소문자·DOCTYPE 없음 / 문장 속 언급·일반 태그 / 1MB 초과 /
+ * 제목 {@code <title>}·{@code <h1>}·둘 다 없음 / 위험 태그 제거 / 실 샘플 / 옛 마커 문자열.
  * {@code html} 기대값은 새니타이즈 결과({@link AiReportHtmlSanitizer#sanitize})다.
  */
 class AgentReportExtractorTest {
-
-    private static final String S = AgentReportExtractor.MARKER_START + AgentReportExtractor.MARKER_UUID;
-    private static final String E = AgentReportExtractor.MARKER_END + AgentReportExtractor.MARKER_UUID;
 
     /** 2026-11-10 14:05 KST 고정 — 기본 제목 검증용. */
     private static final Clock FIXED = Clock.fixed(Instant.parse("2026-11-10T05:05:00Z"), ZoneId.of("Asia/Seoul"));
@@ -56,9 +53,9 @@ class AgentReportExtractorTest {
     @DisplayName("영역 1개 — 자리표시로 바뀌고 앞뒤 텍스트가 보존된다")
     void oneBlockKeepsSurroundingText() {
         String html = doc("민원 보고서", "제목1");
-        Extracted r = extractor.extract("앞 문단\n" + S + "\n" + html + "\n" + E + "\n뒤 문단");
+        Extracted r = extractor.extract("요청하신 보고서입니다.\n" + html + "\n추가 질문 있으신가요?");
 
-        assertThat(r.content()).isEqualTo("앞 문단\n[[AI_REPORT:0]]\n뒤 문단");
+        assertThat(r.content()).isEqualTo("요청하신 보고서입니다.\n[[AI_REPORT:0]]\n추가 질문 있으신가요?");
         assertThat(r.reports()).hasSize(1);
         AiReportBlockVO b = r.reports().get(0);
         assertThat(b.getIdx()).isZero();
@@ -70,19 +67,18 @@ class AgentReportExtractorTest {
     @Test
     @DisplayName("영역 2개 — 0·1 순번, 사이 텍스트 보존")
     void twoBlocks() {
-        Extracted r = extractor.extract("A\n" + S + doc("첫째", null) + E + "\nB\n" + S + doc("둘째", null) + E + "\nC");
+        Extracted r = extractor.extract("A\n" + doc("첫째", null) + "\nB\n" + doc("둘째", null) + "\nC");
 
         assertThat(r.content()).isEqualTo("A\n[[AI_REPORT:0]]\nB\n[[AI_REPORT:1]]\nC");
         assertThat(r.reports()).extracting(AiReportBlockVO::getIdx).containsExactly(0, 1);
         assertThat(r.reports()).extracting(AiReportBlockVO::getTitle).containsExactly("첫째", "둘째");
-        assertThat(r.reports()).extracting(AiReportBlockVO::getStts)
-                .containsOnly(AiReportBlockVO.STTS_DONE);
+        assertThat(r.reports()).extracting(AiReportBlockVO::getStts).containsOnly(AiReportBlockVO.STTS_DONE);
     }
 
     @Test
-    @DisplayName("START 만 있음 — START 부터 끝까지 자리표시, PENDING · title/html null · 앞 텍스트 보존")
-    void startOnlyIsPending() {
-        Extracted r = extractor.extract("보고서를 만듭니다.\n" + S + "\n<!DOCTYPE html><html><head><title>미완");
+    @DisplayName("</html> 없음 — 시작부터 끝까지 자리표시, PENDING · title/html null · 앞 텍스트 보존")
+    void unclosedIsPending() {
+        Extracted r = extractor.extract("보고서를 만듭니다.\n<!DOCTYPE html><html><head><title>미완");
 
         assertThat(r.content()).isEqualTo("보고서를 만듭니다.\n[[AI_REPORT:0]]");
         assertThat(r.reports()).hasSize(1);
@@ -93,9 +89,9 @@ class AgentReportExtractorTest {
     }
 
     @Test
-    @DisplayName("완성 영역 뒤에 START 만 남음 — DONE 0번 + PENDING 1번")
+    @DisplayName("완성 문서 뒤에 시작만 남음 — DONE 0번 + PENDING 1번")
     void doneThenPending() {
-        Extracted r = extractor.extract(S + doc("완성", null) + E + "\n중간\n" + S + "<html>");
+        Extracted r = extractor.extract(doc("완성", null) + "\n중간\n<html><body>");
 
         assertThat(r.content()).isEqualTo("[[AI_REPORT:0]]\n중간\n[[AI_REPORT:1]]");
         assertThat(r.reports()).extracting(AiReportBlockVO::getStts)
@@ -103,90 +99,95 @@ class AgentReportExtractorTest {
     }
 
     @Test
-    @DisplayName("영역 안 ```html 펜스는 벗긴다")
-    void fenceStripped() {
+    @DisplayName("```html 펜스로 감싸면 펜스까지 자리표시로 바뀐다")
+    void fenced() {
         String html = doc("펜스", null);
-        Extracted r = extractor.extract(S + "\n```html\n" + html + "\n```\n" + E);
+        Extracted r = extractor.extract("앞\n```html\n" + html + "\n```\n뒤");
 
-        assertThat(r.content()).isEqualTo("[[AI_REPORT:0]]");
+        assertThat(r.content()).isEqualTo("앞\n[[AI_REPORT:0]]\n뒤");
         assertThat(r.reports().get(0).getHtml()).isEqualTo(AiReportHtmlSanitizer.sanitize(html));
         assertThat(r.reports().get(0).getTitle()).isEqualTo("펜스");
     }
 
     @Test
-    @DisplayName("START:·END: 접두와 공백이 있어도 추출된다")
-    void prefixedMarkers() {
-        String html = doc("접두", null);
-        Extracted r = extractor.extract("앞 START: " + S + "  \n" + html + "\n  END:  " + E + " 뒤");
-
-        assertThat(r.content()).isEqualTo("앞 [[AI_REPORT:0]] 뒤");
-        assertThat(r.reports().get(0).getHtml()).isEqualTo(AiReportHtmlSanitizer.sanitize(html));
+    @DisplayName("DOCTYPE 없이 <html lang> 로 시작해도 된다 · 대소문자 무시 · 앞 공백 허용")
+    void htmlTagNoDoctype() {
+        String html = "<HTML lang=\"ko\"><body><h1>대문자</h1></body></HTML>";
+        Extracted r = extractor.extract("앞\n  " + html);
+        assertThat(r.content()).isEqualTo("앞\n[[AI_REPORT:0]]");
+        assertThat(r.reports().get(0).getTitle()).isEqualTo("대문자");
     }
 
     @Test
-    @DisplayName("START: 접두 없음(실측 형태) — 마커 단독 줄도 추출된다")
-    void unprefixedMarkers() {
-        Extracted r = extractor.extract(S + "\n" + doc("단독", null) + "\n" + E);
-        assertThat(r.content()).isEqualTo("[[AI_REPORT:0]]");
-        assertThat(r.reports().get(0).getTitle()).isEqualTo("단독");
-    }
-
-    @Test
-    @DisplayName("다른 UUID 마커는 영역으로 보지 않는다")
-    void otherUuidIgnored() {
-        String text = "html_report_start_00000000-0000-0000-0000-000000000000\n<p>x</p>\n"
-                + "html_report_end_00000000-0000-0000-0000-000000000000";
+    @DisplayName("문장 속 <html> 언급·일반 태그는 보고서가 아니다")
+    void inlineHtmlMentionIgnored() {
+        String text = "`<html>` 태그는 문서의 최상위 요소입니다. 참고로 <html> 은 하나뿐이에요.\n"
+                + "<table><tr><td>1</td></tr></table>\n<p>문단</p>";
         Extracted r = extractor.extract(text);
         assertThat(r.content()).isEqualTo(text);
         assertThat(r.reports()).isEmpty();
     }
 
     @Test
-    @DisplayName("1MB 초과 영역은 추출하지 않고 원문 유지 — 다음 영역 순번은 0부터")
+    @DisplayName("<htmlx> 처럼 이름이 이어지는 태그는 시작으로 보지 않는다")
+    void htmlPrefixTagIgnored() {
+        assertThat(extractor.extract("<htmlx>무언가</htmlx>").reports()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("1MB 초과 문서는 추출하지 않고 원문 유지 — 다음 영역 순번은 0부터")
     void oversizedKeptAsIs() {
         String big = "<html><body>" + "가".repeat(AgentReportExtractor.MAX_BLOCK_BYTES / 3 + 10) + "</body></html>";
-        String oversized = S + "\n" + big + "\n" + E;
-        Extracted r = extractor.extract("앞\n" + oversized + "\n뒤\n" + S + doc("작은 것", null) + E);
+        Extracted r = extractor.extract("앞\n" + big + "\n뒤\n" + doc("작은 것", null));
 
-        assertThat(r.content()).isEqualTo("앞\n" + oversized + "\n뒤\n[[AI_REPORT:0]]");
+        assertThat(r.content()).isEqualTo("앞\n" + big + "\n뒤\n[[AI_REPORT:0]]");
         assertThat(r.reports()).hasSize(1);
         assertThat(r.reports().get(0).getIdx()).isZero();
         assertThat(r.reports().get(0).getTitle()).isEqualTo("작은 것");
     }
 
     @Test
+    @DisplayName("옛 마커 문자열(폐지)은 텍스트로 남고 안쪽 문서만 추출된다")
+    void legacyMarkerLeftAsText() {
+        String s = "html_report_start_7b1d8f43-6a92-4c3f-a5e7-9d20e4b8610c";
+        String e = "html_report_end_7b1d8f43-6a92-4c3f-a5e7-9d20e4b8610c";
+        Extracted r = extractor.extract(s + "\n" + doc("옛 마커", null) + "\n" + e);
+        assertThat(r.content()).isEqualTo(s + "\n[[AI_REPORT:0]]\n" + e);
+        assertThat(r.reports().get(0).getTitle()).isEqualTo("옛 마커");
+    }
+
+    @Test
     @DisplayName("제목 — <title> 이 <h1> 보다 먼저")
     void titlePrefersTitleTag() {
-        Extracted r = extractor.extract(S + doc("타이틀", "에이치원") + E);
+        Extracted r = extractor.extract(doc("타이틀", "에이치원"));
         assertThat(r.reports().get(0).getTitle()).isEqualTo("타이틀");
     }
 
     @Test
     @DisplayName("제목 — <title> 이 없으면 첫 <h1> 의 텍스트")
     void titleFallsBackToH1() {
-        String html = "<html><body><h1>첫 <b>제목</b></h1><h1>둘째 제목</h1></body></html>";
-        Extracted r = extractor.extract(S + html + E);
+        Extracted r = extractor.extract("<html><body><h1>첫 <b>제목</b></h1><h1>둘째 제목</h1></body></html>");
         assertThat(r.reports().get(0).getTitle()).isEqualTo("첫 제목");
     }
 
     @Test
     @DisplayName("제목 — 공백뿐인 <title> 은 없는 것으로 본다")
     void blankTitleFallsBackToH1() {
-        Extracted r = extractor.extract(S + doc("   ", "에이치원") + E);
+        Extracted r = extractor.extract(doc("   ", "에이치원"));
         assertThat(r.reports().get(0).getTitle()).isEqualTo("에이치원");
     }
 
     @Test
     @DisplayName("제목 — 둘 다 없으면 'AI 보고서_{yyyyMMdd_HHmm}'(KST)")
     void titleDefault() {
-        Extracted r = extractor.extract(S + doc(null, null) + E);
+        Extracted r = extractor.extract(doc(null, null));
         assertThat(r.reports().get(0).getTitle()).isEqualTo("AI 보고서_20261110_1405");
     }
 
     @Test
     @DisplayName("제목 — 256자로 자른다")
     void titleTruncated() {
-        Extracted r = extractor.extract(S + doc("제".repeat(300), null) + E);
+        Extracted r = extractor.extract(doc("제".repeat(300), null));
         assertThat(r.reports().get(0).getTitle()).hasSize(AgentReportExtractor.MAX_TITLE_LEN);
     }
 
@@ -195,7 +196,7 @@ class AgentReportExtractorTest {
     void dangerousTagsSanitized() {
         String html = "<html><body><p>본문</p><script>alert(1)</script>"
                 + "<img src=\"https://example.com/a.png\" onerror=\"alert(2)\"></body></html>";
-        Extracted r = extractor.extract(S + html + E);
+        Extracted r = extractor.extract(html);
         assertThat(r.reports().get(0).getHtml())
                 .doesNotContainIgnoringCase("<script")
                 .doesNotContainIgnoringCase("onerror=")
@@ -203,16 +204,16 @@ class AgentReportExtractorTest {
     }
 
     @Test
-    @DisplayName("<head><title> 이 있는 영역 — 제목은 새니타이즈 뒤에도 유지되고 html 에는 title 이 없다")
+    @DisplayName("<head><title> 이 있는 문서 — 제목은 새니타이즈 뒤에도 유지되고 html 에는 title 이 없다")
     void titleKeptAfterSanitize() {
-        Extracted r = extractor.extract(S + doc("헤드 제목", "본문 제목") + E);
+        Extracted r = extractor.extract(doc("헤드 제목", "본문 제목"));
         AiReportBlockVO b = r.reports().get(0);
         assertThat(b.getTitle()).isEqualTo("헤드 제목");
         assertThat(b.getHtml()).doesNotContain("헤드 제목").doesNotContainIgnoringCase("<title")
                 .startsWith("<h1>본문 제목</h1>");
     }
 
-    /** 실 샘플(2026-11-10) 구조 축약 — 마커 단독 줄 · 접두·펜스 없음 · 완전한 문서 · class 다수 · 인라인 style. */
+    /** 실 샘플(2026-11-10) 구조 축약 — 완전한 문서 · class 다수 · 인라인 style. */
     private static final String REAL_SAMPLE_HTML = """
             <!DOCTYPE html>
             <html lang="ko">
@@ -241,13 +242,7 @@ class AgentReportExtractorTest {
     @Test
     @DisplayName("실 샘플 — 자리표시 + 앞뒤 텍스트 보존, 제목 = <title>, DONE")
     void realSample() {
-        String content = REAL_SAMPLE_HEAD
-                + "html_report_start_7b1d8f43-6a92-4c3f-a5e7-9d20e4b8610c\n"
-                + REAL_SAMPLE_HTML + "\n"
-                + "html_report_end_7b1d8f43-6a92-4c3f-a5e7-9d20e4b8610c"
-                + REAL_SAMPLE_TAIL;
-
-        Extracted r = extractor.extract(content);
+        Extracted r = extractor.extract(REAL_SAMPLE_HEAD + REAL_SAMPLE_HTML + REAL_SAMPLE_TAIL);
 
         assertThat(r.content()).isEqualTo(REAL_SAMPLE_HEAD + "[[AI_REPORT:0]]" + REAL_SAMPLE_TAIL);
         assertThat(r.reports()).hasSize(1);
@@ -263,7 +258,6 @@ class AgentReportExtractorTest {
                 .doesNotContain("제주특별자치도 주차 민원 분석 보고서")
                 .contains("<h1>제주 주차 민원 현황 및 분석</h1>")
                 .contains("<td class=\"num\">8,420</td>")
-                .contains("style=\"width: 75%;\"")
-                .doesNotContain("html_report_");
+                .contains("style=\"width: 75%;\"");
     }
 }

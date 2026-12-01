@@ -33,7 +33,7 @@ import jeju.datahub.complaint.service.NegEmdCompareRow;
  * {@code LEAST(max(ocrn_dt), max(crdn_dt))} 를 끝점으로 {@value #WINDOW_DAYS}일 창을 잡고, 직전
  * 구간은 같은 길이 바로 앞이다. 매퍼 SQL 의 prev/current 분기 + 정렬 + HAVING 을 모두 검증한다.
  *
- * <p>로컬 PostgreSQL({@code ./local.sh infra}) 필요. H2 없음.
+ * <p>로컬 PostgreSQL({@code docs/설치가이드.md} 1장의 DB) 필요. H2 없음.
  */
 @SpringBootTest
 class ComplaintMapperIntegrationTest {
@@ -317,6 +317,26 @@ class ComplaintMapperIntegrationTest {
             Long expected = expectedByEmd.get(row.getEmdCd());
             assertThat(expected).as("emd_cd=%s 가 직접 집계 결과에 있어야 함", row.getEmdCd()).isNotNull();
             assertThat(row.getNegativeCount()).isEqualTo(expected);
+        }
+    }
+
+    @Test
+    @DisplayName("§8 selectNegEmdCompare — negativeRatio DESC, negativeCount DESC, emd_cd ASC 결정적 정렬")
+    void selectNegEmdCompare_ordering() {
+        List<NegEmdCompareRow> rows = complaintMapper.selectNegEmdCompare(curStart, curEnd, prevStart, SGG_JEJU, null, null);
+
+        for (int i = 1; i < rows.size(); i++) {
+            NegEmdCompareRow prev = rows.get(i - 1);
+            NegEmdCompareRow cur = rows.get(i);
+            int byRatio = Double.compare(cur.getNegativeRatio(), prev.getNegativeRatio());
+            assertThat(byRatio).as("ratio DESC: %s → %s", prev.getEmdCd(), cur.getEmdCd()).isLessThanOrEqualTo(0);
+            if (byRatio == 0) {
+                assertThat(cur.getNegativeCount()).as("동률 ratio → negativeCount DESC: %s → %s",
+                        prev.getEmdCd(), cur.getEmdCd()).isLessThanOrEqualTo(prev.getNegativeCount());
+                if (cur.getNegativeCount() == prev.getNegativeCount()) {
+                    assertThat(cur.getEmdCd()).as("동률 ratio·count → emd_cd ASC").isGreaterThan(prev.getEmdCd());
+                }
+            }
         }
     }
 

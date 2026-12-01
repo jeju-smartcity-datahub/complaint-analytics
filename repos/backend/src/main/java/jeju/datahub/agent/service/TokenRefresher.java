@@ -57,4 +57,32 @@ public interface TokenRefresher {
      *         구현이 어떤 예외를 쓰든 {@code agent} 는 알 필요가 없다.
      */
     OAuth2AccessTokenResponse refresh(HttpSession session, String refreshToken);
+
+    /**
+     * "갱신은 실패했지만 <b>refresh 는 아직 살아 있다</b>" 는 신호.
+     *
+     * <p>OIDC 갈래에서 로그인 토큰은 유효(또는 갱신 성공)한데 <b>토큰 교환만</b> 실패한 경우다 — 재로그인 없이
+     * 다음 요청이 다시 교환하면 회복된다. {@link AgentTokenStore} 는 이 예외면 access 만 지우고 refresh 를
+     * {@link #getCurrentRefresh()} 로 <b>교체 보관</b>한다(그 밖의 예외는 종전대로 전부 지운다).
+     *
+     * <p>🔴 {@code currentRefresh} 는 <b>지금 유효한 값</b>이어야 한다 — 이번 갱신에서 refresh 가 회전됐다면
+     * <b>새 값</b>이다. 옛 값을 남기면 다음 갱신이 {@code Refresh token revoked} 로 죽는다.
+     *
+     * <p>🔴 타입은 {@code agent} 에 둔다 — {@code auth} 가 던지고 {@code agent} 가 잡는다({@code agent → auth} import 금지).
+     * 메시지에 토큰 값을 넣지 않는다(마스킹 대상).
+     */
+    final class RefreshRetainedException extends RuntimeException {
+
+        private final transient String currentRefresh;
+
+        public RefreshRetainedException(String currentRefresh, Throwable cause) {
+            super("token renewal failed — refresh retained", cause);
+            this.currentRefresh = currentRefresh;
+        }
+
+        /** 🔴 로깅 금지. */
+        public String getCurrentRefresh() {
+            return currentRefresh;
+        }
+    }
 }

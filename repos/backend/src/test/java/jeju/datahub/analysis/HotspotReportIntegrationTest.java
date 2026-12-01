@@ -88,7 +88,7 @@ import jeju.datahub.support.IntegrationLoginSupport;
  * 원천 차단한다({@code HotspotAnalysisIntegrationTest} 와 <b>같은 프로퍼티 문자열</b>이라 스프링 컨텍스트도
  * 공유돼 기동이 한 번으로 줄어든다).
  *
- * <p>로컬 PostgreSQL({@code ./local.sh infra})을 그대로 쓴다 — 모든 프로파일이 PostgreSQL 이고 H2 는 없다.
+ * <p>로컬 PostgreSQL({@code docs/설치가이드.md} 1장의 DB)을 그대로 쓴다 — 모든 프로파일이 PostgreSQL 이고 H2 는 없다.
  * 🔴 <b>보고서 시드는 더 이상 전제하지 않는다</b> — 시드({@code seeding/08-TB_RPTP.sql})가 보고서
  * 목데이터를 걷었으므로, 404 케이스가 쓰던 {@code rptp_id=1}·{@code 14} 는
  * {@link #insertReportWithoutResult} 가 직접 만든다. 전제로 남은 것은 마이그레이션 53 의 가중치 시드뿐이다.

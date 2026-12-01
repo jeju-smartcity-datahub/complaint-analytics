@@ -381,14 +381,12 @@ class AgentApiClientTest {
     /**
      * 🔴 상세·전송 두 경로가 <b>같은 답변</b>으로 같은 결과를 내는지 보는 공용 픽스처.
      * {@code AgentChatClientTest} 가 그대로 참조한다 — 값을 바꾸면 두 테스트가 함께 바뀐다.
-     * 구조는 실측(마커 단독 줄 · 접두·펜스 없음 · 완전한 HTML 문서)을 축약한 것이다.
+     * 구조는 실측(완전한 HTML 문서)을 축약한 것이다 — 마커 줄은 뺐다(마커 방식 폐지).
      */
     static final String REPORT_ANSWER = """
             <think>internal reasoning</think>
             분석 결과를 보고서로 정리했습니다.
-            html_report_start_7b1d8f43-6a92-4c3f-a5e7-9d20e4b8610c
             <!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><title>제주특별자치도 주차 민원 분석 보고서</title></head><body><main class="report"><h1>주차 민원</h1><div class="bar" style="width: 75%;"></div><script>alert(1)</script></main></body></html>
-            html_report_end_7b1d8f43-6a92-4c3f-a5e7-9d20e4b8610c
             추가 질문이 있으면 말씀해 주세요.""";
 
     /** 픽스처 답변의 메시지 식별자 — 상세 {@code completion_id} == 전송 최상위 {@code id}. */
@@ -410,7 +408,7 @@ class AgentApiClientTest {
     @DisplayName("상세 — assistant 만 보고서 영역 추출 · msgId=completion_id · user 는 msgId null·reports 빈 배열")
     void getSessionExtractsReportForAssistantOnly() {
         Fixture f = fixture();
-        String marker = "html_report_start_7b1d8f43-6a92-4c3f-a5e7-9d20e4b8610c 사용자가 친 마커";
+        String marker = "<html><body><h1>사용자가 친 HTML</h1></body></html>";
         f.server().expect(ExpectedCount.once(), requestTo(BASE_URL + "/v1/sessions/s-1"))
                 .andExpect(method(HttpMethod.GET))
                 .andRespond(withSuccess("""
@@ -422,7 +420,7 @@ class AgentApiClientTest {
                             {"role": "assistant", "content": %s, "completion_id": "chatcmpl-only-report"}
                           ]
                         }""".formatted(json(marker), json(REPORT_ANSWER), json(REPORT_MSG_ID),
-                        json("html_report_start_7b1d8f43-6a92-4c3f-a5e7-9d20e4b8610c\n<h1>미완성")),
+                        json("<!DOCTYPE html><html><body><h1>미완성")),
                         MediaType.APPLICATION_JSON));
 
         AiSessionDetailVO vo = f.client().getSession(TOKEN, "s-1");
@@ -430,7 +428,7 @@ class AgentApiClientTest {
 
         assertThat(vo.getMessages()).hasSize(3);
 
-        // 🔴 user 메시지는 추출하지 않는다 — 마커를 쳐도 원문 그대로 · msgId null · reports 빈 배열
+        // 🔴 user 메시지는 추출하지 않는다 — HTML 문서를 쳐도 원문 그대로 · msgId null · reports 빈 배열
         AiMessageVO user = vo.getMessages().get(0);
         assertThat(user.getContent()).isEqualTo(marker);
         assertThat(user.getMsgId()).isNull();

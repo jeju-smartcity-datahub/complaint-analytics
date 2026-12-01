@@ -22,7 +22,7 @@ import {
 } from '../../lib/analysis/useAnalysisCoefficient'
 import type { HotspotExportCriteria } from '../../lib/analysis/hotspotExport'
 import { fetchRegions, type RegionItem } from '../../api/regions'
-import { firstDayOfMonth, formatPeriodLabel, lastDayOfMonth, toYmd, validateRange, type RangeError } from '../../lib/dateRange'
+import { firstDayOfMonth, formatPeriodLabel, lastDayOfMonth, recentMonthsUntilYesterday, validateRange, type RangeError } from '../../lib/dateRange'
 
 /*
  * 불법 주차 집중 구역 분석 `/analysis/hotspot`.
@@ -70,20 +70,10 @@ function toCompactYmd(ymd: string): string {
 }
 
 /**
- * 기간 세그먼트 → 실제 조회 구간. 기준 시각은 고정값이 아니라 **오늘**이다.
- *
- * ⚠️ `setMonth(getMonth() - n)` 만 쓰면 **말일에 넘친다** — 3/31 에서 1개월을 빼면 2/31 이 없어
- * 3/3(윤년이면 3/2)으로 튕겨 구간이 29일로 줄어든다. 대상 월의 말일로 clamp 해서 3/31 → 2/28 이 되게 한다.
+ * 기간 세그먼트 → 실제 조회 구간. 기준일은 **어제**다(공용 `recentMonthsUntilYesterday` — 분석 화면 공통).
  */
 function recentMonths(months: number): DateRange {
-  const today = new Date()
-  const day = today.getDate()
-  const start = new Date(today)
-  start.setDate(1) // 먼저 1일로 내려 두면 월 이동에서 넘칠 일이 없다
-  start.setMonth(start.getMonth() - months)
-  const lastDayOfStartMonth = new Date(start.getFullYear(), start.getMonth() + 1, 0).getDate()
-  start.setDate(Math.min(day, lastDayOfStartMonth))
-  return { from: toYmd(start), to: toYmd(today) }
+  return recentMonthsUntilYesterday(months)
 }
 
 /**
@@ -106,20 +96,28 @@ export default function HotspotPage() {
   const [searchParams] = useSearchParams()
 
   /*
-   * 대시보드 `자세히 보기` 딥링크(`?from=&to=&sggNm=&run=1`).
+   * 딥링크(`?from=&to=&sggNm=&run=1` · `?period=1|3|6&sggNm=&run=1` — 대시보드 `자세히 보기`).
    * 초기 상태를 URL 로 덮어쓴다 — 설정 패널에 조건이 그대로 찍혀야 "무엇을 분석한 결과인지" 가 보인다.
    * (위 "진입 직후 조회 없음" 의 예외. 파라미터가 없으면 그 원칙 그대로다.)
    */
-  const linked = useMemo(() => {
+  const linked = useMemo((): {
+    period: HotspotPeriodKey
+    from?: string
+    to?: string
+    sggNm: string
+    run: boolean
+  } | null => {
+    const sggNm = searchParams.get('sggNm') ?? ''
+    const run = searchParams.get('run') === '1'
+    // 2026-11-19 — `?period=1|3|6` 이면 그 세그먼트(`최근N개월`)로 연다. 대시보드 집중구역 카드가
+    //    `최근 3개월 기준` 이라 `period=3` 을 보낸다. 구간은 이 화면의 `recentMonths` 가 계산하므로
+    //    카드(백엔드 `[오늘 - 3개월, 오늘]`)와 같은 구간이다. `from`·`to` 보다 우선한다.
+    const prd = searchParams.get('period')
+    if (prd === '1' || prd === '3' || prd === '6') return { period: prd, sggNm, run }
     const from = searchParams.get('from') ?? ''
     const to = searchParams.get('to') ?? ''
     if (!from || !to || validateRange(from, to)) return null // 잘못된 구간은 무시하고 평소처럼 연다
-    return {
-      from,
-      to,
-      sggNm: searchParams.get('sggNm') ?? '',
-      run: searchParams.get('run') === '1',
-    }
+    return { period: 'custom', from, to, sggNm, run }
   }, []) // 마운트 시 한 번만 — 이후 URL 변화로 재실행되지 않게 한다
 
   // ── 설정 패널 입력 (지역 `''` = 전체) ──
@@ -131,14 +129,16 @@ export default function HotspotPage() {
   const [sggNm, setSggNm] = useState(linked?.sggNm ?? '')
   const [emdCd, setEmdCd] = useState('')
   // 딥링크는 구간이 정해져 있으므로 `직접설정` 으로 연다 — 세그먼트로 열면 화면 값과 실제 구간이 갈린다.
-  const [period, setPeriod] = useState<HotspotPeriodKey>(linked ? 'custom' : DEFAULT_PERIOD)
-  // 직접설정 칸은 기본 기간이 걸친 달로 채워 둔다 — 빈 칸으로 열면 실행 버튼이 막힌 채 시작한다.
-  // 🔴 딥링크 구간은 월로 넓히지 않는다 — 화면 값과 실제 구간이 갈린다.
+  // `?period=` 딥링크는 그 세그먼트로 연다.
+  const [period, setPeriod] = useState<HotspotPeriodKey>(linked?.period ?? DEFAULT_PERIOD)
+  // 직접설정 칸은 시작 세그먼트 기간이 걸친 달로 채워 둔다 — 빈 칸으로 열면 실행 버튼이 막힌 채 시작한다.
+  // 🔴 `from`·`to` 딥링크 구간은 월로 넓히지 않는다 — 화면 값과 실제 구간이 갈린다.
+  const initMonths = Number(linked && linked.period !== 'custom' ? linked.period : DEFAULT_PERIOD)
   const [customFrom, setCustomFrom] = useState(
-    () => linked?.from ?? firstDayOfMonth(recentMonths(Number(DEFAULT_PERIOD)).from),
+    () => linked?.from ?? firstDayOfMonth(recentMonths(initMonths).from),
   )
   const [customTo, setCustomTo] = useState(
-    () => linked?.to ?? lastDayOfMonth(recentMonths(Number(DEFAULT_PERIOD)).to),
+    () => linked?.to ?? lastDayOfMonth(recentMonths(initMonths).to),
   )
 
   // ── 조회 상태 ──

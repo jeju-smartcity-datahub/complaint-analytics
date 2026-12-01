@@ -50,9 +50,9 @@ public class DashboardPanelController {
      * <p><b>저장된 분석 결과가 아니라 실시간 군집 분석</b> 결과다 — 분석 화면
      * ({@code GET /api/analysis/hotspot})과 같은 서비스를 호출해 산식·등급 임계값을 공유한다.
      *
-     * <p>기간은 대시보드 조회단위(어제/주간/월간)와 무관하게 <b>최근 30일 고정</b>이다 —
+     * <p>기간은 대시보드 조회단위(어제/주간/월간)와 무관하게 <b>최근 3개월 고정</b>이다 —
      * 하루치로는 군집이 형성되지 않아(실측 0개) 카드가 늘 비기 때문이다.
-     * 🔴 기준일은 오늘이 아니라 <b>최신 민원 발생일</b>이며, 지역은 {@code sggCd} 를
+     * 구간은 집중구역 메뉴의 {@code 최근3개월} 과 같은 {@code [오늘 - 3개월, 오늘]} 이며(2026-11-19 — 1개월에서 늘렸다), 지역은 {@code sggCd} 를
      * 따른다 — <b>미전송·빈 값·미등록 코드일 때만</b> 전 지역이다.
      *
      * <p>결과 0건은 오류가 아니라 <b>빈 배열 + 200</b> 이다 — 지역을 좁혀 DBSCAN 최소 점
@@ -60,9 +60,9 @@ public class DashboardPanelController {
      * {@code limit} 은 범위 밖 값이어도 예외가 아니라 분석 서비스가 클램프한다(1~30).
      */
     @Operation(summary = "민원 집중구역 순위",
-            description = "최근 30일(기준일=최신 민원 발생일) 민원·단속 좌표를 실시간 군집 분석해 종합점수 내림차순 상위 N건 반환. "
+            description = "최근 3개월([오늘 - 3개월, 오늘] — 집중구역 메뉴 최근3개월과 같은 구간) 민원·단속 좌표를 실시간 군집 분석해 종합점수 내림차순 상위 N건 반환. "
                     + "구역명·민원건수·단속건수·종합점수·등급(grade/gradeNm)·대표좌표. "
-                    + "기간이 30일 고정인 이유는 하루치로 군집이 형성되지 않기 때문이다. "
+                    + "기간이 3개월 고정인 이유는 하루치로 군집이 형성되지 않기 때문이다. "
                     + "sggCd(시군구코드 5자리)를 주면 그 지역으로 좁힌다 — 미전송·빈 값·미등록 코드면 전 지역. "
                     + "군집이 없으면 빈 배열이며(200), limit 은 1~30 으로 클램프된다.")
     @GetMapping("/hotspots")
@@ -101,17 +101,20 @@ public class DashboardPanelController {
      * (대시보드 보고서 카드 = {@code MANUAL} 직접 생성분). 미전송·빈 값이면 종전대로
      * 전체(자동+직접)이며, 미등록 코드를 줘도 오류가 아니라 <b>빈 배열 + 200</b> 이다
      * ({@code anlsTypeCd} 와 같은 규약).
+     *
+     * <p>쉼표로 여러 값을 줄 수 있다({@code crtType=MANUAL,AI} — 보고서 카드가 직접 생성 탭과 같은 집합을 보인다).
+     * 열람 판정이 행 단위({@code ownerWhereRowwise})라 어떤 조합이든 안전하다.
      */
     @Operation(summary = "최근 리포트",
             description = "리포트 생성 이력을 생성일시(crt_ymd) 내림차순으로 상위 N건 반환. 상태는 TB_COM_CD 조인으로 코드명 포함. "
-                    + "crtType(생성구분 RPTP_CRT_TYPE_CD — AUTO=자동 · MANUAL=직접 · AI=AI 생성)을 주면 그 생성구분으로 좁힌다 "
+                    + "crtType(생성구분 RPTP_CRT_TYPE_CD — AUTO=자동 · MANUAL=직접 · AI=AI 생성)을 주면 그 생성구분으로 좁힌다(쉼표로 여러 값 — 예: MANUAL,AI) "
                     + "— 미전송·빈 값이면 전체(자동+직접), 미등록 코드면 빈 배열(200).")
     @GetMapping("/reports")
     public List<ReportVO> reports(
             @AuthenticationPrincipal OidcUser user,
             @RequestParam(defaultValue = "5") int limit,
-            @RequestParam(required = false) String crtType) {
-        // 🔴 직접·AI 는 내 것만. 자동 생성분은 배포 부서·ALL·보고서 관리 메뉴 보유자. 미인증은 401
+            @RequestParam(required = false) List<String> crtType) {
+        // 🔴 요청 ① — 직접·AI 는 내 것만. 자동 생성분은 배포 부서·ALL·보고서 관리 메뉴 보유자. 미인증은 401
         return dashboardPanelService.getRecentReports(limit, crtType, currentUser.resolveUserId(user));
     }
 
@@ -126,21 +129,23 @@ public class DashboardPanelController {
     }
 
     /**
-     * 데이터 최신 갱신 — 수집 배치 4종의 마지막 <b>성공</b> 실행 시각. 파라미터 없음.
+     * 데이터 최신 갱신 — 민원 경로 3종의 최신 적재일시 + 단속·공영주차장 배치의 마지막 <b>성공</b> 실행 시각.
+     * 파라미터 없음.
      *
      * <p>🔴 {@code GET /api/dashboard/data-status} 와 <b>다른 사실</b>이다 — 그쪽은 민원이 언제
-     * <b>발생</b>했나({@code tb_cvlcpt.ocrn_dt}), 이쪽은 원천을 언제 <b>수집</b>했나
-     * ({@code batch.tb_btch_excn_hstry})다. 화면 상단 {@code 최신 갱신} 표기가 이 API 를 쓰고,
+     * <b>발생</b>했나({@code tb_cvlcpt.ocrn_dt}), 이쪽은 데이터가 언제 <b>들어왔나</b>다.
+     * 화면 상단 {@code 최신 갱신} 표기가 이 API 를 쓰고,
      * {@code data-status} 는 집중구역 카드 기준일이 계속 쓴다. 둘을 합치지 않는다.
      *
-     * <p>🔴 {@code items} 는 <b>항상 4행</b>(민원 → 단속 → 공영주차장 현황 → 이용률)이며, 한 번도
-     * 안 돈 잡은 {@code lastExcnDt: null} 이다 — 행 자체가 빠지지는 않는다.
+     * <p>🔴 {@code items} 는 <b>항상 5행</b>(안전신문고 민원 → 국민신문고 민원 → 120만덕콜센터 민원 → 단속 →
+     * 공영주차장)이며, 값이 없으면 {@code crtrDt: null} 이다 — 행 자체가 빠지지는 않는다.
      */
     @Operation(summary = "데이터 최신 갱신",
-            description = "수집 배치 4종(민원·단속·공영주차장 현황·공영주차장 이용률)의 마지막 성공(COMPLETED) 실행 시각. "
-                    + "items 는 항상 4행이며(순서 고정), 한 번도 안 돈 잡은 lastExcnDt=null 이다. "
+            description = "민원 3종(안전신문고·국민신문고·120만덕콜센터)은 src_path 별 최신 load_dt, "
+                    + "단속·공영주차장은 수집 배치의 마지막 성공(COMPLETED) 실행 시각. "
+                    + "items 는 항상 5행이며(순서 고정), 값이 없으면 crtrDt=null 이다. "
                     + "latestDt 는 null 이 아닌 값 중 최댓값(전부 null 이면 null). "
-                    + "⚠️ data-status(민원 발생일)와 다른 사실이다 — 이쪽은 배치 실행일이다.")
+                    + "⚠️ data-status(민원 발생일)와 다른 사실이다.")
     @GetMapping("/data-freshness")
     public DataFreshnessVO dataFreshness() {
         return dashboardPanelService.getDataFreshness();

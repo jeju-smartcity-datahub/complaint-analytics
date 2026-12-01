@@ -15,7 +15,7 @@ import org.springframework.stereotype.Component;
  * 환경마다 다르다. 실제 값은 전부 {@code application.yml} 의 {@code dhub.*} 에 있다.
  *
  * <p><b>자격증명은 환경변수로만 주입한다</b>({@code DHUB_USER_EMAIL} / {@code DHUB_USER_PW}, 루트
- * {@code .env} → {@code local.sh} 가 export). 기본값을 빈 문자열로 둬 키 없이도 기동은 되게 하고
+ * {@code .env} 등으로 export). 기본값을 빈 문자열로 둬 키 없이도 기동은 되게 하고
  * ({@code geocode.vworld.api-key} 와 같은 관례 — 기동을 죽이면 헬스체크·트리거 엔드포인트까지 함께
  * 죽는다), 실제 검증은 Job 시작 시점의 {@link #requireCredentials()} 가 한다.
  *
@@ -195,7 +195,7 @@ public class DhubProperties {
      * <p><b>임시 수단이다.</b> 원천이 실시간으로 갱신되기 시작하면 이 값을 비우면 되고, 그러면
      * 코드 변경 없이 실제 날짜 기준으로 돌아간다(리스크 34).
      *
-     * <p>주입: 환경변수 {@code BATCH_TODAY} → 루트 {@code .env} → {@code local.sh} 가 export.
+     * <p>주입: 환경변수 {@code BATCH_TODAY} → 루트 {@code .env} 등으로 export.
      * <b>문자열로 받아 {@link #resolveToday(Clock)} 에서 파싱한다</b> — {@code ${BATCH_TODAY:}} 의
      * 빈 문자열이 {@code LocalDate} 바인딩에서 터지지 않게 하고, 형식이 틀렸을 때 원인이 분명한
      * 예외를 주기 위함이다.
@@ -212,7 +212,7 @@ public class DhubProperties {
         if (isBlank(email) || isBlank(password)) {
             throw new IllegalStateException(
                     "DHubManager 자격증명이 없습니다. 환경변수 DHUB_USER_EMAIL / DHUB_USER_PW 를 주입하세요 "
-                            + "(루트 .env → local.sh 가 export). 프로퍼티: dhub.email / dhub.password");
+                            + "(루트 .env 또는 환경변수로 주입). 프로퍼티: dhub.email / dhub.password");
         }
     }
 

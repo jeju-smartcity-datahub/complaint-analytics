@@ -24,7 +24,7 @@ public interface ReportService {
      * <p>🔁 <b>목록 필터</b> — 보고서명·출처·생성일 조건을 목록·총건수에 <b>함께</b> 건다.
      * 필터는 소유자 조건 뒤에 {@code AND} 로만 붙는다 — 열람 범위를 넓히지 않는다.
      *
-     * @param crtType 생성구분 (AUTO | MANUAL | AI). 화이트리스트 검증은 컨트롤러가 한다
+     * @param crtTypes 생성구분 목록 (AUTO | MANUAL | AI — 1개 이상, AUTO 는 단독). 검증은 컨트롤러가 한다
      * @param ownerId 요청자의 {@code TB_USER.user_id}
      * @param filter  목록 필터 — 필터가 없으면 {@link ReportListFilter#NONE}({@code null} 도 미적용으로 본다)
      * @param page    0-base 페이지 번호
@@ -33,7 +33,7 @@ public interface ReportService {
      * @throws org.springframework.web.server.ResponseStatusException 400 — keyword 100자 초과 ·
      *         사용중이 아닌 anlsTypeCd · fromYmd &gt; toYmd
      */
-    PageResponse<ReportListVO> selectReports(String crtType, String ownerId, ReportListFilter filter,
+    PageResponse<ReportListVO> selectReports(List<String> crtTypes, String ownerId, ReportListFilter filter,
                                              int page, int size);
 
     /**

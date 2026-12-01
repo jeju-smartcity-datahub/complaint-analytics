@@ -684,8 +684,8 @@ curl -X POST "http://localhost:8180/api/analysis/zone-recommendation/share/repor
 | 위치 | 이름 | 타입 | 필수 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- | --- |
 | header | `Cookie: JSESSIONID` | String | 필수 | 없음 | 로그인 세션 쿠키 |
-| query | `bgngYmd` | String | 조건부 | 오늘(Asia/Seoul)에서 12개월 전 | 분석 시작일 (`YYYYMMDD`). `endYmd` 와 함께 보내거나 함께 생략한다 |
-| query | `endYmd` | String | 조건부 | 오늘(Asia/Seoul) | 분석 종료일 (`YYYYMMDD`, 당일 포함). 시작 달부터 종료 달까지 36개월 이내 |
+| query | `bgngYmd` | String | 조건부 | 어제(Asia/Seoul)에서 12개월 전 | 분석 시작일 (`YYYYMMDD`). `endYmd` 와 함께 보내거나 함께 생략한다 |
+| query | `endYmd` | String | 조건부 | 어제(Asia/Seoul) | 분석 종료일 (`YYYYMMDD`, 당일 포함). 시작 달부터 종료 달까지 36개월 이내 |
 | query | `sggNm` | String | 선택 | 없음 | 시군구명 표시 필터. 없는 값이면 `lots` 가 빈 배열이다 |
 | query | `emdCd` | String | 선택 | 없음 | 읍면동 코드 표시 필터(8자리). 없는 값이면 `lots` 가 빈 배열이다 |
 | query | `vrblVls` | String(JSON 객체) | 선택 | 설정값 | 분석 계수 일시 입력. 설정값은 바꾸지 않는다. 값은 숫자이고 정수부 8자리·소수 4자리 이내이며, 같은 키를 중복할 수 없다. 범위는 `tb_anls_vrbl_stng` 의 `min_vl`~`max_vl` 이고 아래 범위는 초기 데이터 기준이다 |
@@ -886,8 +886,8 @@ curl -G "http://localhost:8180/api/analysis/investment-priority" \
 | header | `Content-Type` | String | 필수 | 없음 | `application/json` |
 | body | `sggNm` | String | 선택 | 없음 | 시군구명 필터. 생략·공백이면 전 지역 |
 | body | `emdCd` | String | 선택 | 없음 | 읍면동 코드 필터(8자리). 생략·공백이면 시군구 전체. `sggNm` 과 함께 보내면 그 시군구에 속해야 한다 |
-| body | `bgngYmd` | String | 조건부 | 오늘(Asia/Seoul)에서 12개월 전 | 분석 시작일. 숫자 8자리. `endYmd` 와 함께 보내거나 함께 생략한다 |
-| body | `endYmd` | String | 조건부 | 오늘(Asia/Seoul) | 분석 종료일. 숫자 8자리, 당일 포함. 36개월 이내 |
+| body | `bgngYmd` | String | 조건부 | 어제(Asia/Seoul)에서 12개월 전 | 분석 시작일. 숫자 8자리. `endYmd` 와 함께 보내거나 함께 생략한다 |
+| body | `endYmd` | String | 조건부 | 어제(Asia/Seoul) | 분석 종료일. 숫자 8자리, 당일 포함. 36개월 이내 |
 | body | `vrblVls` | Object(코드 → Number) | 선택 | 설정값 | 분석 계수 일시 입력. 허용 코드·범위·규칙은 6번 API의 `vrblVls` 와 같다 |
 | body | `fileFmt` | String | 필수 | 없음 | `PDF` \| `DOCX` \| `XLSX` |
 

@@ -181,13 +181,13 @@ class PkltSftyChckFetchJobTest {
     // ---------------------------------------------------------------------------------------------
 
     @Test
-    @DisplayName("① 적재 2 · 스킵 2 · 🔴 시드 2행 유지 · 관측 2행 추가 · 이력 1행")
-    void loadsSkipsAndRetiresSeed() throws Exception {
+    @DisplayName("수집일 정기점검 3행 적재, 매칭 실패 1행 스킵, 시드 2행 보존")
+    void loadsChecksUsingCollectionDate() throws Exception {
         givenSource(
                 row(SRC_SAME_KEY, NM_A, ADDR_A, 20260301L, "REGULAR", "A"),     // 시드 A 와 같은 자연키
                 row(SRC_NEW_KEY, NM_B, ADDR_B, 20260701L, "REGULAR", "B"),      // 새 키
                 row(SRC_NOT_FOUND, "테스트안전점검잡없는주차장", "테스트안전점검잡로 999", 20260301L, "REGULAR", "A"),
-                row(SRC_YMD_INVALID, NM_A, ADDR_A, 20261332L, "REGULAR", "A")); // 13월 32일
+                row(SRC_YMD_INVALID, NM_A, ADDR_A, 20261332L, "PRECISION", "A"));
 
         JobExecution execution = runJob();
 
@@ -196,19 +196,21 @@ class PkltSftyChckFetchJobTest {
                 PkltSftyChckFetchJobConfig.STEP_NAME);
         StepExecution fetch = step(execution, PkltSftyChckFetchJobConfig.STEP_NAME);
         assertThat(fetch.getReadCount()).isEqualTo(4);
-        assertThat(fetch.getWriteCount()).isEqualTo(2);
-        assertThat(fetch.getProcessSkipCount()).isEqualTo(2);
+        assertThat(fetch.getWriteCount()).isEqualTo(3);
+        assertThat(fetch.getProcessSkipCount()).isEqualTo(1);
         assertThat(fetch.getFilterCount()).isZero();   // Processor 는 null 을 반환하지 않는다
 
         List<Map<String, Object>> rows = fixtureRows();
-        assertThat(rows).hasSize(4);
+        assertThat(rows).hasSize(5);
         assertThat(rows.stream().filter(r -> "admin".equals(r.get("rgtr_id"))).count()).isEqualTo(2);
-        assertThat(rows.stream().filter(r -> "BATCH".equals(r.get("rgtr_id"))).count()).isEqualTo(2);
+        assertThat(rows.stream().filter(r -> "BATCH".equals(r.get("rgtr_id"))).toList())
+                .hasSize(3)
+                .allSatisfy(r -> assertThat(r).containsEntry("chck_ymd", r.get("load_ymd"))
+                        .containsEntry("sfty_chck_type_cd", "REGULAR"));
         assertThat(stepNames(execution)).doesNotContain(PkltSftyChckFetchJobConfig.SEED_CLEANUP_STEP_NAME);
 
         assertThat(fixtureSkips()).containsExactly(
-                Map.of("trgt_id", String.valueOf(SRC_NOT_FOUND), "fail_rsn", PkltSftyChckSkippableException.PKLT_NOT_FOUND),
-                Map.of("trgt_id", String.valueOf(SRC_YMD_INVALID), "fail_rsn", PkltSftyChckSkippableException.YMD_INVALID));
+                Map.of("trgt_id", String.valueOf(SRC_NOT_FOUND), "fail_rsn", PkltSftyChckSkippableException.PKLT_NOT_FOUND));
 
         assertThat(historyCount(execution)).isEqualTo(1L);
     }
@@ -338,7 +340,8 @@ class PkltSftyChckFetchJobTest {
 
     private List<Map<String, Object>> fixtureRows() {
         return jdbc.queryForList("""
-                SELECT pklt_id, chck_ymd, chck_prd_cd, sfty_chck_type_cd, sfty_chck_rslt_cd, rgtr_id
+                SELECT pklt_id, chck_ymd, chck_prd_cd, sfty_chck_type_cd, sfty_chck_rslt_cd, rgtr_id,
+                       to_char(load_dt, 'YYYYMMDD') AS load_ymd
                   FROM parking.tb_pklt_sfty_chck
                  WHERE pklt_id IN (""" + FIXTURE_SCOPE + ") ORDER BY pklt_id, chck_ymd");
     }

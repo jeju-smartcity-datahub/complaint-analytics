@@ -21,7 +21,7 @@ import lombok.ToString;
  * 굳혀 같은 조건이면 항상 같은 순위가 나오게 한다(보고서 스냅샷 재현의 전제).
  *
  * <p>{@link #cntrPoiNm} 은 <b>이 목록에서만</b> VWorld POI 이름으로 대체된다. 격자
- * 중심을 넘겨 조회하며(격자 중심 고정 — 개정, 조건이 바뀌어도 캐시 키가 같아 외부 조회 상한에 걸리지 않는다), 실패하면 셀과 같은 폴백({@code {읍면동명} 격자 {격자코드}})으로 되돌린다.
+ * 중심을 넘겨 조회하며(격자 중심 고정 — 개정, 조건이 바뀌어도 캐시 키가 같아 외부 조회 상한에 걸리지 않는다), 실패하면 셀과 같은 폴백({@code {읍면동명}})으로 되돌린다.
  */
 @Schema(description = "순위 1행")
 @Getter
@@ -38,7 +38,7 @@ public class LifezoneRankVO {
     @Schema(description = "격자코드", example = "다사5108")
     private String gridCd;
 
-    /** 구역명. POI 조회 성공 시 실제 지명, 실패 시 {@code {읍면동명} 격자 {격자코드}} */
+    /** 구역명. POI 조회 성공 시 실제 지명, 실패 시 {@code {읍면동명}} */
     @Schema(description = "구역명", example = "연동 신광로 제원사거리")
     private String cntrPoiNm;
 

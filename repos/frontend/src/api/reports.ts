@@ -188,6 +188,7 @@ export interface ReportListFilter {
  * 보고서 목록 조회 (서버 정렬 순서 그대로 사용 — 프론트 재정렬 금지).
  *
  * @param crtType 생성구분. AUTO | MANUAL | AI — **필수**다(빠지거나 그 밖의 값이면 400).
+ *                쉼표로 여러 값을 줄 수 있다(직접 생성 탭 = `MANUAL,AI`). `AUTO` 는 단독만(섞으면 400).
  *                `AI` 는 백엔드 화이트리스트에 추가됐다(그전에는 400).
  * @param page    **0-base** 페이지 번호
  * @param size    페이지 크기 (1 ~ 100)

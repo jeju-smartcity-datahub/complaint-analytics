@@ -4,7 +4,7 @@ import java.time.LocalDate;
 import java.util.Set;
 
 /** 원천 코드를 그대로 보존한다. D 는 원천 등급이며 투자분석의 A/B/C 점수로 변환하지 않는다.
- * 날짜·점검유형·점검기간 결측은 Processor 가 NULL 로 유지한다.
+ * 점검기간 결측은 Processor가 NULL로 유지한다.
  */
 public final class PkltSftyChckCodeMapper {
 
@@ -43,7 +43,7 @@ public final class PkltSftyChckCodeMapper {
     /**
      * 시기 — 원천값이 NULL·공백이면 점검월로 유도, 값이 있는데 목록 밖이면 {@code PRD_UNMAPPED}.
      *
-     * @param chckDate 검증을 마친 점검일(Processor 가 {@code YMD_INVALID} 판정 <b>뒤에</b> 부르므로 null 이 아니다)
+     * @param chckDate 원천의 기간 값이 비어 있어 반기를 유도할 때 필요한 점검일
      */
     public static Result mapPrd(String raw, LocalDate chckDate) {
         if (raw == null || raw.isBlank()) {
